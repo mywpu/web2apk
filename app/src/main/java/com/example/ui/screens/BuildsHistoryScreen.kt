@@ -184,7 +184,7 @@ fun BuildsHistoryScreen(
                         items(builds, key = { it.id }) { record ->
                             val matchingProject = projects.firstOrNull { it.id == record.projectId }
                             val timestampLabel = remember(record.createdAt) {
-                                val date = record.createdAt?.toDate() ?: Date()
+                                val date = record.createdAt?.let { Date(it) } ?: Date()
                                 dateFormatter.format(date)
                             }
                             Surface(

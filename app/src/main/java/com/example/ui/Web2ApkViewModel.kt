@@ -13,7 +13,6 @@ import com.example.data.Web2ApkRepository
 import com.example.data.WebAppProject
 import com.example.generator.WebsiteIconFetcher
 import com.example.ui.components.ProjectIconStorage
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,20 +47,17 @@ enum class BuilderTab(val label: String) {
 }
 
 class Web2ApkViewModel(
-    private val repository: Web2ApkRepository,
-    private val currentUserId: String
+    private val repository: Web2ApkRepository
 ) : ViewModel() {
 
-    val projectsState: StateFlow<UiState<List<WebAppProject>>> = repository.observeProjects(currentUserId)
+    private val currentUserId: String = "local"
+
+    val projectsState: StateFlow<UiState<List<WebAppProject>>> = repository.observeProjects()
         .map<List<WebAppProject>, UiState<List<WebAppProject>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing projects", rootError)
-            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load projects"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing projects", error)
+            emit(UiState.Error(error.localizedMessage ?: "Failed to load projects"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -69,16 +65,12 @@ class Web2ApkViewModel(
             initialValue = UiState.Loading
         )
 
-    val buildsState: StateFlow<UiState<List<BuildRecord>>> = repository.observeBuilds(currentUserId)
+    val buildsState: StateFlow<UiState<List<BuildRecord>>> = repository.observeBuilds()
         .map<List<BuildRecord>, UiState<List<BuildRecord>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing builds", rootError)
-            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load build history"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing builds", error)
+            emit(UiState.Error(error.localizedMessage ?: "Failed to load build history"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -267,7 +259,7 @@ class Web2ApkViewModel(
                     _draftProject.value = saved
                     _hasUnsavedChanges.value = false
                     _iconVersion.value = _iconVersion.value + 1
-                    _snackbarMessages.tryEmit("Project saved to cloud workspace")
+                    _snackbarMessages.tryEmit("Project saved")
                     onSaved?.invoke(saved)
                 }.onFailure { err ->
                     _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to create project")
@@ -278,7 +270,7 @@ class Web2ApkViewModel(
                 result.onSuccess {
                     _draftProject.value = normalized
                     _hasUnsavedChanges.value = false
-                    _snackbarMessages.tryEmit("Project changes synced")
+                    _snackbarMessages.tryEmit("Changes saved")
                     onSaved?.invoke(normalized)
                 }.onFailure { err ->
                     _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to update project")
@@ -358,7 +350,7 @@ class Web2ApkViewModel(
                 }
                 _snackbarMessages.tryEmit("Built & exported $artifactName")
             }.onFailure { err ->
-                _snackbarMessages.tryEmit(err.localizedMessage ?: "APK exported locally (cloud log failed)")
+                _snackbarMessages.tryEmit(err.localizedMessage ?: "APK exported (could not save build log)")
             }
         }
     }

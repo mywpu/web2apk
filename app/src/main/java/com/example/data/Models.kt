@@ -1,10 +1,6 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
 enum class ProjectStatus(val wire: String, val label: String) {
     DRAFT("DRAFT", "Draft"),
@@ -115,10 +111,9 @@ data class BottomNavItem(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class WebAppProject(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val appName: String = "",
     val packageName: String = "com.example.webapp",
     val websiteUrl: String = "https://",
@@ -151,15 +146,14 @@ data class WebAppProject(
     val customCss: String = "",
     val customJs: String = "",
     val buildCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class BuildRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val projectId: String = "",
     val appName: String = "",
     val packageName: String = "",
@@ -170,7 +164,7 @@ data class BuildRecord(
     val fileCount: Long = 0L,
     val archiveSizeBytes: Long = 0L,
     val status: String = "COMPLETED",
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Long? = null
 )
 
 data class StarterBlueprint(

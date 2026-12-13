@@ -36,15 +36,15 @@
     window.Web2ApkPermissions?.requestNotifications();
     const granted = window.Web2ApkPermissions?.hasPermission('android.permission.CAMERA');
     ```
-- **Live Preview & Cloud Sync**
+- **Live Preview & Zero-Login Local Storage**
   - Built-in live Android WebView simulator with splash screen replay and external popup testing.
-  - Google Sign-In (Credential Manager) + Cloud Firestore sync for projects and build history.
+  - Opens directly into your workspace with no sign-in required — all projects and build history are stored privately on-device with Room (SQLite).
 
 ### Tech Stack
 
 - **Language & UI**: Kotlin, Jetpack Compose, Material Design 3
 - **APK Packaging Engine**: Custom on-device AXML & `resources.arsc` patcher, 4-byte `zipalign`-compatible packager, pure-Kotlin RSA-2048 JAR v1 & APK Signature Scheme v2 signer
-- **Backend & Sync**: Firebase Authentication (Google Sign-In via Jetpack Credential Manager), Cloud Firestore
+- **Local Storage**: Android Jetpack Room (SQLite) with KSP
 
 ### Getting Started
 
@@ -84,8 +84,9 @@ The generated debug APK will be located at `app/build/outputs/apk/debug/app-debu
 - **Android 執行期權限與網頁橋接**
   - 支援為每個專案獨立設定**相機**、**定位**、**麥克風**與**檔案上傳**權限。
   - 生成的 App 會於啟動時自動申請已啟用的權限、即時處理 WebView 的 WebRTC 與 HTML5 定位請求，並提供 `window.Web2ApkPermissions` 供網頁主動呼叫權限申請（含通知權限）。
-- **即時預覽與雲端同步**
-  - 內建即時 WebView 模擬器可測試畫面、啟動頁與外連彈窗效果，並透過 Google 登入與 Cloud Firestore 同步專案設定與建置紀錄。
+- **即時預覽與免登入本機儲存**
+  - 內建即時 WebView 模擬器可測試畫面、啟動頁與外連彈窗效果。
+  - 打開 App 直接進入主畫面、無須登入帳號，所有專案與建置紀錄皆透過 Room（SQLite）安全保存於本機裝置。
 
 ### 開發與建置
 
