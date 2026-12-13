@@ -38,9 +38,21 @@ enum class StatusBarStyle(val wire: String, val label: String) {
 }
 
 enum class ExternalLinkMode(val wire: String, val label: String, val description: String) {
-    IN_APP("IN_APP", "Keep In-App", "Load every link inside the app WebView"),
-    EXTERNAL_BROWSER("EXTERNAL_BROWSER", "External Browser", "Open outside domains in default browser"),
-    CUSTOM_TABS("CUSTOM_TABS", "Chrome Custom Tabs", "Open external hosts in in-app Custom Tabs");
+    EXTERNAL_BROWSER(
+        "EXTERNAL_BROWSER",
+        "In-App Popup",
+        "Open other URLs in a popup window with X close button; if redirected back to your app URL, loads it in the main page"
+    ),
+    IN_APP(
+        "IN_APP",
+        "Same Page",
+        "Load every link directly inside the main page without a popup"
+    ),
+    CUSTOM_TABS(
+        "CUSTOM_TABS",
+        "System Browser",
+        "Leave the app and open external URLs in Android's default browser"
+    );
 
     companion object {
         fun fromWire(raw: String): ExternalLinkMode =

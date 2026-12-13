@@ -7,6 +7,7 @@ import com.example.generator.ApkSigner
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.zip.ZipFile
 
 class ApkBuilderTest {
 
@@ -28,7 +29,11 @@ class ApkBuilderTest {
             versionCode = 18L,
             orientation = AppOrientation.SENSOR.wire,
             primaryColorHex = "#0266A8",
-            splashColorHex = "#013B74"
+            splashColorHex = "#013B74",
+            permCamera = true,
+            permLocation = true,
+            permMicrophone = true,
+            permFileUpload = true
         )
 
         val (entryCount, apkBytes) = ApkBuilder.buildSignedApkBytes(
@@ -59,7 +64,7 @@ class ApkBuilderTest {
         assertTrue("apksigner verify failed ($verifyCode):\n$verifyOut", verifyCode == 0)
         assertTrue("Expected v2 signature verification:\n$verifyOut", verifyOut.contains("Verified using v2 scheme (APK Signature Scheme v2): true"))
 
-        // 2. Verify with official aapt2 dump badging (checks patched AXML manifest, package, label, version, icon!)
+        // 2. Verify with official aapt2 dump badging (checks patched AXML manifest, package, label, version, permissions!)
         val badgingProc = ProcessBuilder(
             File(buildTools, "aapt2").absolutePath,
             "dump",
@@ -73,5 +78,21 @@ class ApkBuilderTest {
         assertTrue("Version code not patched:\n$badgingOut", badgingOut.contains("versionCode='18'"))
         assertTrue("Version name not patched:\n$badgingOut", badgingOut.contains("versionName='2.4.1'"))
         assertTrue("App label not patched:\n$badgingOut", badgingOut.contains("application-label:'我的網站 App'"))
+        assertTrue("CAMERA permission missing:\n$badgingOut", badgingOut.contains("android.permission.CAMERA"))
+        assertTrue("RECORD_AUDIO permission missing:\n$badgingOut", badgingOut.contains("android.permission.RECORD_AUDIO"))
+        assertTrue("ACCESS_FINE_LOCATION permission missing:\n$badgingOut", badgingOut.contains("android.permission.ACCESS_FINE_LOCATION"))
+        assertTrue("ACCESS_COARSE_LOCATION permission missing:\n$badgingOut", badgingOut.contains("android.permission.ACCESS_COARSE_LOCATION"))
+        assertTrue("POST_NOTIFICATIONS permission missing:\n$badgingOut", badgingOut.contains("android.permission.POST_NOTIFICATIONS"))
+
+        // 3. Verify webapp_config.json inside the built APK carries runtime permission flags
+        ZipFile(outApk).use { zip ->
+            val configEntry = zip.getEntry("assets/webapp_config.json")
+            assertTrue("assets/webapp_config.json must exist in APK", configEntry != null)
+            val configJson = zip.getInputStream(configEntry).bufferedReader().readText()
+            assertTrue("permCamera flag missing: $configJson", configJson.contains("\"permCamera\":true"))
+            assertTrue("permLocation flag missing: $configJson", configJson.contains("\"permLocation\":true"))
+            assertTrue("permMicrophone flag missing: $configJson", configJson.contains("\"permMicrophone\":true"))
+            assertTrue("permFileUpload flag missing: $configJson", configJson.contains("\"permFileUpload\":true"))
+        }
     }
 }

@@ -420,17 +420,23 @@ object AndroidProjectGenerator {
         return """
             package $pkg
 
+            import android.Manifest
             import android.annotation.SuppressLint
             import android.content.Intent
+            import android.content.pm.PackageManager
             import android.graphics.Bitmap
             import android.graphics.Color
             import android.net.Uri
+            import android.os.Build
             import android.os.Bundle
             import android.os.Handler
             import android.os.Looper
             import android.view.Gravity
             import android.view.View
             import android.view.ViewGroup
+            import android.webkit.GeolocationPermissions
+            import android.webkit.JavascriptInterface
+            import android.webkit.PermissionRequest
             import android.webkit.ValueCallback
             import android.webkit.WebChromeClient
             import android.webkit.WebResourceError
@@ -446,11 +452,11 @@ object AndroidProjectGenerator {
             import androidx.activity.result.contract.ActivityResultContracts
             import androidx.appcompat.app.AppCompatActivity
             import androidx.browser.customtabs.CustomTabsIntent
+            import androidx.core.content.ContextCompat
             import androidx.core.view.WindowCompat
             import androidx.core.view.WindowInsetsCompat
             import androidx.core.view.WindowInsetsControllerCompat
             import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-            import com.google.android.material.appbar.MaterialToolbar
             import com.google.android.material.bottomnavigation.BottomNavigationView
 
             class MainActivity : AppCompatActivity() {
@@ -459,6 +465,9 @@ object AndroidProjectGenerator {
                 private lateinit var progressBar: ProgressBar
                 private var swipeRefresh: SwipeRefreshLayout? = null
                 private var filePathCallback: ValueCallback<Array<Uri>>? = null
+                private var pendingWebPermission: PermissionRequest? = null
+                private var pendingGeoOrigin: String? = null
+                private var pendingGeoCallback: GeolocationPermissions.Callback? = null
 
                 private val baseUrl = "${escapeKotlinString(safeUrl)}"
                 private val baseHost: String = Uri.parse(baseUrl).host.orEmpty()
@@ -473,6 +482,72 @@ object AndroidProjectGenerator {
                 ) { uris ->
                     filePathCallback?.onReceiveValue(uris.toTypedArray())
                     filePathCallback = null
+                }
+
+                private val runtimePermissionLauncher = registerForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) { grants ->
+                    pendingWebPermission?.let { req ->
+                        val allGranted = grants.values.all { it }
+                        if (allGranted) req.grant(req.resources) else req.deny()
+                        pendingWebPermission = null
+                    }
+                    pendingGeoCallback?.let { cb ->
+                        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                        cb.invoke(pendingGeoOrigin, granted, false)
+                        pendingGeoOrigin = null
+                        pendingGeoCallback = null
+                    }
+                }
+
+                private fun requestStartupPermissions() {
+                    val needed = mutableListOf<String>()
+                    if (${project.permCamera}) needed += Manifest.permission.CAMERA
+                    if (${project.permMicrophone}) needed += Manifest.permission.RECORD_AUDIO
+                    if (${project.permLocation}) {
+                        needed += Manifest.permission.ACCESS_FINE_LOCATION
+                        needed += Manifest.permission.ACCESS_COARSE_LOCATION
+                    }
+                    val missing = needed.filter {
+                        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isNotEmpty()) {
+                        runtimePermissionLauncher.launch(missing.toTypedArray())
+                    }
+                }
+
+                inner class PermissionJsBridge {
+                    @JavascriptInterface
+                    fun requestAllPermissions() = runOnUiThread { requestStartupPermissions() }
+
+                    @JavascriptInterface
+                    fun requestCamera() = runOnUiThread {
+                        runtimePermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                    }
+
+                    @JavascriptInterface
+                    fun requestMicrophone() = runOnUiThread {
+                        runtimePermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+
+                    @JavascriptInterface
+                    fun requestLocation() = runOnUiThread {
+                        runtimePermissionLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    }
+
+                    @JavascriptInterface
+                    fun requestNotifications() = runOnUiThread {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun hasPermission(permission: String): Boolean =
+                        ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED
                 }
 
                 @SuppressLint("SetJavaScriptEnabled")
@@ -516,7 +591,10 @@ object AndroidProjectGenerator {
                         settings.setSupportZoom(${project.zoomControlsEnabled})
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
+                        settings.setGeolocationEnabled(${project.permLocation})
+                        settings.mediaPlaybackRequiresUserGesture = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        addJavascriptInterface(PermissionJsBridge(), "Web2ApkPermissions")
                         ${
                             when (uaMode) {
                                 UserAgentMode.DESKTOP -> """settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36""""
@@ -531,23 +609,26 @@ object AndroidProjectGenerator {
                                 request: WebResourceRequest?
                             ): Boolean {
                                 val targetUri = request?.url ?: return false
-                                val host = targetUri.host.orEmpty()
-                                val isExternal = host.isNotEmpty() && baseHost.isNotEmpty() &&
-                                    !host.equals(baseHost, ignoreCase = true) &&
-                                    !host.endsWith(".${'$'}baseHost", ignoreCase = true)
+                                if (!request.isForMainFrame) return false
+                                val host = targetUri.host.orEmpty().lowercase().removePrefix("www.")
+                                val appRoot = baseHost.lowercase().removePrefix("www.")
+                                val isExternal = host.isNotEmpty() && appRoot.isNotEmpty() &&
+                                    host != appRoot && !host.endsWith(".${'$'}appRoot")
 
                                 if (!isExternal) return false
 
                                 return when ("${linkMode.wire}") {
-                                    "EXTERNAL_BROWSER" -> {
+                                    "IN_APP" -> false
+                                    "CUSTOM_TABS" -> {
                                         startActivity(Intent(Intent.ACTION_VIEW, targetUri))
                                         true
                                     }
-                                    "CUSTOM_TABS" -> {
-                                        CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, targetUri)
+                                    else -> {
+                                        // Open external URL in an in-app popup window with an X close button;
+                                        // if the popup redirects back to appRoot, close it and load that URL in webView.
+                                        openExternalPopupWindow(targetUri.toString())
                                         true
                                     }
-                                    else -> false
                                 }
                             }
 
@@ -597,6 +678,56 @@ object AndroidProjectGenerator {
                                 this@MainActivity.filePathCallback = filePathCallback
                                 fileChooserLauncher.launch(arrayOf("*/*"))
                                 return true
+                            }
+
+                            override fun onPermissionRequest(request: PermissionRequest?) {
+                                val req = request ?: return
+                                val androidPerms = mutableListOf<String>()
+                                for (res in req.resources) {
+                                    if (res == PermissionRequest.RESOURCE_VIDEO_CAPTURE && ${project.permCamera}) {
+                                        androidPerms += Manifest.permission.CAMERA
+                                    }
+                                    if (res == PermissionRequest.RESOURCE_AUDIO_CAPTURE && ${project.permMicrophone}) {
+                                        androidPerms += Manifest.permission.RECORD_AUDIO
+                                    }
+                                }
+                                if (androidPerms.isEmpty()) {
+                                    req.deny()
+                                    return
+                                }
+                                val missing = androidPerms.filter {
+                                    ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+                                }
+                                if (missing.isEmpty()) {
+                                    req.grant(req.resources)
+                                } else {
+                                    pendingWebPermission?.deny()
+                                    pendingWebPermission = req
+                                    runtimePermissionLauncher.launch(missing.toTypedArray())
+                                }
+                            }
+
+                            override fun onGeolocationPermissionsShowPrompt(
+                                origin: String?,
+                                callback: GeolocationPermissions.Callback?
+                            ) {
+                                if (!${project.permLocation} || callback == null) {
+                                    callback?.invoke(origin, false, false)
+                                    return
+                                }
+                                val fineGranted = ContextCompat.checkSelfPermission(
+                                    this@MainActivity,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (fineGranted) {
+                                    callback.invoke(origin, true, false)
+                                } else {
+                                    pendingGeoOrigin = origin
+                                    pendingGeoCallback = callback
+                                    runtimePermissionLauncher.launch(
+                                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    )
+                                }
                             }
                         }
                     }
@@ -669,6 +800,7 @@ object AndroidProjectGenerator {
 
                     setContentView(rootContainer)
                     webView.loadUrl(baseUrl)
+                    requestStartupPermissions()
 
                     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                         override fun handleOnBackPressed() {

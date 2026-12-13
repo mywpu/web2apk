@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Message
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -11,6 +14,8 @@ import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,17 +34,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.BottomNavItem
+import com.example.data.ExternalLinkMode
 import com.example.data.ProjectValidator
-import com.example.data.StatusBarStyle
 import com.example.data.UserAgentMode
 import com.example.data.WebAppProject
 import com.example.ui.components.AppIconBadge
@@ -83,13 +86,14 @@ fun LivePreviewPane(
     val targetUrl = remember(project.websiteUrl) {
         ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
     }
+    val baseHost = remember(targetUrl) {
+        runCatching { Uri.parse(targetUrl).host.orEmpty() }.getOrDefault("")
+    }
+    val latestProject by rememberUpdatedState(project)
+    val latestBaseHost by rememberUpdatedState(baseHost)
+
     val primaryColor = remember(project.primaryColorHex) { parseHexColor(project.primaryColorHex) }
     val splashColor = remember(project.splashColorHex) { parseHexColor(project.splashColorHex, Color(0xFF141413)) }
-    val statusBarContentColor = if (StatusBarStyle.fromWire(project.statusBarStyle) == StatusBarStyle.DARK_ICONS) {
-        Color(0xFF141413)
-    } else {
-        Color.White
-    }
     val navTabs = remember(project.bottomNavEntries) {
         project.bottomNavEntries.take(4).map { BottomNavItem.fromWire(it) }
     }
@@ -105,6 +109,34 @@ fun LivePreviewPane(
     var showSplash by remember(project.splashScreenEnabled) { mutableStateOf(project.splashScreenEnabled) }
     var splashTrigger by remember { mutableIntStateOf(0) }
     var isExpandedFrame by remember { mutableStateOf(false) }
+
+    // Popup overlay state for external URLs & window.open()
+    var popupUrl by remember { mutableStateOf<String?>(null) }
+    var popupTransportMsg by remember { mutableStateOf<Message?>(null) }
+    var popupTitle by remember { mutableStateOf("") }
+    var popupHost by remember { mutableStateOf("") }
+    var popupProgress by remember { mutableIntStateOf(0) }
+    var popupCanGoBack by remember { mutableStateOf(false) }
+    var popupVisitedExternal by remember { mutableStateOf(false) }
+    var popupWebViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    fun closePreviewPopup() {
+        popupWebViewRef?.stopLoading()
+        popupWebViewRef = null
+        popupUrl = null
+        popupTransportMsg = null
+        popupTitle = ""
+        popupHost = ""
+        popupProgress = 0
+        popupCanGoBack = false
+        popupVisitedExternal = false
+    }
+
+    fun returnToMainPreviewWithUrl(url: String) {
+        runCatching { CookieManager.getInstance().flush() }
+        closePreviewPopup()
+        webViewRef?.loadUrl(url)
+    }
 
     LaunchedEffect(splashTrigger, project.splashScreenEnabled, project.splashDurationMs) {
         if (project.splashScreenEnabled && showSplash) {
@@ -194,8 +226,26 @@ fun LivePreviewPane(
                                 .testTag("live_webview_simulator"),
                             factory = { ctx ->
                                 WebView(ctx).apply {
-                                    applyProjectSettings(this, project)
+                                    applyProjectSettings(this, latestProject, supportMultiWindow = true)
                                     webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val uri = request?.url ?: return false
+                                            if (!request.isForMainFrame) return false
+                                            val mode = ExternalLinkMode.fromWire(latestProject.externalLinkMode)
+                                            if (isExternalPreviewHost(uri, latestBaseHost) && mode != ExternalLinkMode.IN_APP) {
+                                                popupVisitedExternal = true
+                                                popupHost = uri.host.orEmpty()
+                                                popupTitle = uri.host.orEmpty()
+                                                popupTransportMsg = null
+                                                popupUrl = uri.toString()
+                                                return true
+                                            }
+                                            return false
+                                        }
+
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                             isLoading = true
                                             loadError = null
@@ -209,7 +259,7 @@ fun LivePreviewPane(
                                                 lastLoadDurationMs = System.currentTimeMillis() - loadStartMs
                                             }
                                             if (!url.isNullOrBlank()) currentUrl = url
-                                            injectCustomScripts(view, project)
+                                            injectCustomScripts(view, latestProject)
                                         }
 
                                         override fun onReceivedError(
@@ -227,13 +277,28 @@ fun LivePreviewPane(
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             progress = newProgress
                                         }
+
+                                        override fun onCreateWindow(
+                                            view: WebView?,
+                                            isDialog: Boolean,
+                                            isUserGesture: Boolean,
+                                            resultMsg: Message?
+                                        ): Boolean {
+                                            if (resultMsg == null) return false
+                                            popupVisitedExternal = false
+                                            popupTitle = latestProject.appName.ifBlank { "External Page" }
+                                            popupHost = ""
+                                            popupUrl = null
+                                            popupTransportMsg = resultMsg
+                                            return true
+                                        }
                                     }
                                     loadUrl(targetUrl)
                                     webViewRef = this
                                 }
                             },
                             update = { view ->
-                                applyProjectSettings(view, project)
+                                applyProjectSettings(view, project, supportMultiWindow = true)
                                 if (view.tag != targetUrl) {
                                     view.tag = targetUrl
                                     view.loadUrl(targetUrl)
@@ -327,6 +392,194 @@ fun LivePreviewPane(
                     }
                 }
 
+                // In-App External URL Popup Window Overlay (with X close + auto-redirect back to main page)
+                val showPopup = popupUrl != null || popupTransportMsg != null
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showPopup,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 6 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 6 }),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(top = 14.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                            color = Color.White,
+                            shadowElevation = 12.dp
+                        ) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (popupCanGoBack) {
+                                        IconButton(
+                                            onClick = { popupWebViewRef?.goBack() },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "Back in popup",
+                                                tint = Color(0xFF141413)
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = popupTitle.ifBlank { popupHost.ifBlank { "External Page" } },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF141413),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (popupHost.isNotBlank()) {
+                                            Text(
+                                                text = popupHost,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF6B7280),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { closePreviewPopup() },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("preview_popup_close_button")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFF2F4F7)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Close popup and return to app",
+                                                tint = Color(0xFF141413),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = Color(0xFFECECEC))
+                                if (popupProgress in 1..99) {
+                                    LinearProgressIndicator(
+                                        progress = { popupProgress / 100f },
+                                        color = primaryColor,
+                                        trackColor = Color.Transparent,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                    )
+                                }
+                                AndroidView(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    factory = { ctx ->
+                                        WebView(ctx).apply {
+                                            applyProjectSettings(this, latestProject, supportMultiWindow = false)
+                                            webViewClient = object : WebViewClient() {
+                                                override fun shouldOverrideUrlLoading(
+                                                    view: WebView?,
+                                                    request: WebResourceRequest?
+                                                ): Boolean {
+                                                    val uri = request?.url ?: return false
+                                                    if (!request.isForMainFrame) return false
+                                                    if (isExternalPreviewHost(uri, latestBaseHost)) {
+                                                        popupVisitedExternal = true
+                                                        popupHost = uri.host.orEmpty()
+                                                        return false
+                                                    }
+                                                    if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                        returnToMainPreviewWithUrl(uri.toString())
+                                                        return true
+                                                    }
+                                                    return false
+                                                }
+
+                                                override fun onPageStarted(
+                                                    view: WebView?,
+                                                    url: String?,
+                                                    favicon: Bitmap?
+                                                ) {
+                                                    if (!url.isNullOrBlank()) {
+                                                        val uri = Uri.parse(url)
+                                                        if (isExternalPreviewHost(uri, latestBaseHost)) {
+                                                            popupVisitedExternal = true
+                                                            popupHost = uri.host.orEmpty()
+                                                        } else if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                            view?.stopLoading()
+                                                            returnToMainPreviewWithUrl(url)
+                                                            return
+                                                        }
+                                                    }
+                                                    popupCanGoBack = view?.canGoBack() == true
+                                                }
+
+                                                override fun onPageFinished(view: WebView?, url: String?) {
+                                                    if (!url.isNullOrBlank()) {
+                                                        val uri = Uri.parse(url)
+                                                        if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                            returnToMainPreviewWithUrl(url)
+                                                            return
+                                                        }
+                                                        popupHost = uri.host.orEmpty()
+                                                    }
+                                                    popupCanGoBack = view?.canGoBack() == true
+                                                    popupProgress = 100
+                                                }
+                                            }
+                                            webChromeClient = object : WebChromeClient() {
+                                                override fun onReceivedTitle(view: WebView?, title: String?) {
+                                                    if (!title.isNullOrBlank()) popupTitle = title
+                                                }
+
+                                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                    popupProgress = newProgress
+                                                }
+
+                                                override fun onCloseWindow(window: WebView?) {
+                                                    closePreviewPopup()
+                                                }
+                                            }
+                                            popupWebViewRef = this
+                                            val transport = popupTransportMsg?.obj as? WebView.WebViewTransport
+                                            if (transport != null) {
+                                                transport.webView = this
+                                                popupTransportMsg?.sendToTarget()
+                                                popupTransportMsg = null
+                                            } else if (!popupUrl.isNullOrBlank()) {
+                                                loadUrl(popupUrl!!)
+                                            }
+                                        }
+                                    },
+                                    onRelease = { view ->
+                                        view.stopLoading()
+                                        view.destroy()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Branded Launch Splash Overlay
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showSplash && project.splashScreenEnabled,
@@ -406,7 +659,11 @@ fun LivePreviewPane(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun applyProjectSettings(view: WebView, project: WebAppProject) {
+private fun applyProjectSettings(
+    view: WebView,
+    project: WebAppProject,
+    supportMultiWindow: Boolean = true
+) {
     view.settings.javaScriptEnabled = project.javascriptEnabled
     view.settings.domStorageEnabled = project.domStorageEnabled
     view.settings.builtInZoomControls = project.zoomControlsEnabled
@@ -415,6 +672,10 @@ private fun applyProjectSettings(view: WebView, project: WebAppProject) {
     view.settings.loadWithOverviewMode = true
     view.settings.useWideViewPort = true
     view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    view.settings.setSupportMultipleWindows(supportMultiWindow)
+    view.settings.javaScriptCanOpenWindowsAutomatically = supportMultiWindow
+    CookieManager.getInstance().setAcceptCookie(true)
+    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
     when (UserAgentMode.fromWire(project.userAgentMode)) {
         UserAgentMode.DESKTOP -> {
             view.settings.userAgentString =
@@ -429,6 +690,28 @@ private fun applyProjectSettings(view: WebView, project: WebAppProject) {
             view.settings.userAgentString = null
         }
     }
+}
+
+private fun normalizedPreviewRootHost(host: String?): String {
+    val lower = host?.trim()?.lowercase().orEmpty()
+    return if (lower.startsWith("www.")) lower.removePrefix("www.") else lower
+}
+
+private fun isAppPreviewHost(uri: Uri?, baseHost: String): Boolean {
+    if (uri == null || baseHost.isBlank()) return false
+    val scheme = uri.scheme?.lowercase().orEmpty()
+    if (scheme != "http" && scheme != "https") return false
+    val host = normalizedPreviewRootHost(uri.host)
+    val appRoot = normalizedPreviewRootHost(baseHost)
+    if (host.isEmpty() || appRoot.isEmpty()) return false
+    return host == appRoot || host.endsWith(".$appRoot")
+}
+
+private fun isExternalPreviewHost(uri: Uri?, baseHost: String): Boolean {
+    if (uri == null || baseHost.isBlank()) return false
+    val scheme = uri.scheme?.lowercase().orEmpty()
+    if (scheme != "http" && scheme != "https") return false
+    return !isAppPreviewHost(uri, baseHost)
 }
 
 private fun injectCustomScripts(view: WebView?, project: WebAppProject) {

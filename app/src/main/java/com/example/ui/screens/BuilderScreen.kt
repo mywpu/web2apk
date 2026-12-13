@@ -1275,32 +1275,39 @@ private fun EngineTabContent(
 
         item(key = "permissions_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Generated Manifest Permissions")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SectionHeader(title = "App Runtime Permissions")
+                    Text(
+                        text = "Requested automatically by the generated APK on launch, in WebView (WebRTC / GPS), and via Web2ApkPermissions",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedGrayText
+                    )
+                }
                 GroupedSettingsCard {
                     SettingSwitchRow(
                         title = "File Uploads",
-                        subtitle = "Enable WebChromeClient file picker",
+                        subtitle = "Enable native system file picker for <input type=\"file\">",
                         checked = project.permFileUpload,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permFileUpload = v) } },
                         testTag = "switch_perm_upload"
                     )
                     SettingSwitchRow(
                         title = "Camera",
-                        subtitle = "Adds android.permission.CAMERA",
+                        subtitle = "Requests CAMERA at runtime on launch & for WebRTC video",
                         checked = project.permCamera,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permCamera = v) } },
                         testTag = "switch_perm_camera"
                     )
                     SettingSwitchRow(
                         title = "Location",
-                        subtitle = "Adds FINE & COARSE location permissions",
+                        subtitle = "Requests GPS location at runtime & for HTML5 Geolocation",
                         checked = project.permLocation,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permLocation = v) } },
                         testTag = "switch_perm_location"
                     )
                     SettingSwitchRow(
                         title = "Microphone",
-                        subtitle = "Adds android.permission.RECORD_AUDIO",
+                        subtitle = "Requests RECORD_AUDIO at runtime & for WebRTC audio",
                         checked = project.permMicrophone,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permMicrophone = v) } },
                         testTag = "switch_perm_mic",
