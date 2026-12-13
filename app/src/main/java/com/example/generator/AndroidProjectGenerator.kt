@@ -557,13 +557,13 @@ object AndroidProjectGenerator {
                     val primaryColor = Color.parseColor("${project.primaryColorHex}")
                     val splashColor = Color.parseColor("${project.splashColorHex}")
 
-                    window.statusBarColor = primaryColor
                     val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-                    insetsController.isAppearanceLightStatusBars = $lightStatusBar
+                    insetsController.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     if (${project.fullscreenMode}) {
-                        insetsController.systemBarsBehavior =
-                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        insetsController.hide(WindowInsetsCompat.Type.statusBars())
                     }
 
                     val rootContainer = FrameLayout(this)
