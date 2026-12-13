@@ -1,0 +1,6 @@
+{
+  "name": "Web2APK",
+  "description": "Build, preview, and export Android WebView app projects from any website URL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

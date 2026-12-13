@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "WebAppProject": {
+      "title": "WebAppProject",
+      "description": "A user-authored Web2APK Android project configuration including target URL, package metadata, branding, WebView settings, permissions, and custom CSS/JS scripts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Display name of the generated Android app (1-30 chars)."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Valid Android reverse-DNS applicationId (e.g. com.company.myapp)."
+        },
+        "websiteUrl": {
+          "type": "string",
+          "description": "Target website URL loaded in the generated WebView app."
+        },
+        "versionName": {
+          "type": "string",
+          "description": "Semantic version name (e.g. 1.0.0)."
+        },
+        "versionCode": {
+          "type": "integer",
+          "description": "Android integer versionCode (>= 1)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "READY"],
+          "description": "Project readiness state."
+        },
+        "primaryColorHex": {
+          "type": "string",
+          "description": "Primary brand color in #RRGGBB hex format."
+        },
+        "splashColorHex": {
+          "type": "string",
+          "description": "Splash screen background color in #RRGGBB hex format."
+        },
+        "iconBgHex": {
+          "type": "string",
+          "description": "Launcher icon background color in #RRGGBB hex format."
+        },
+        "iconGlyph": {
+          "type": "string",
+          "description": "Selected icon glyph identifier or monogram key."
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["PORTRAIT", "LANDSCAPE", "SENSOR"],
+          "description": "Screen orientation mode in AndroidManifest.xml."
+        },
+        "statusBarStyle": {
+          "type": "string",
+          "enum": ["LIGHT_ICONS", "DARK_ICONS"],
+          "description": "Status bar foreground icon contrast style."
+        },
+        "externalLinkMode": {
+          "type": "string",
+          "enum": ["IN_APP", "EXTERNAL_BROWSER", "CUSTOM_TABS"],
+          "description": "How third-party external host links are handled."
+        },
+        "userAgentMode": {
+          "type": "string",
+          "enum": ["MOBILE_DEFAULT", "DESKTOP", "CUSTOM"],
+          "description": "WebView User-Agent strategy."
+        },
+        "customUserAgent": {
+          "type": "string",
+          "description": "Custom User-Agent header string when userAgentMode is CUSTOM."
+        },
+        "splashDurationMs": {
+          "type": "integer",
+          "description": "Splash screen duration in milliseconds (500-5000)."
+        },
+        "javascriptEnabled": {
+          "type": "boolean",
+          "description": "Enable JavaScript execution in WebView."
+        },
+        "domStorageEnabled": {
+          "type": "boolean",
+          "description": "Enable HTML5 DOM LocalStorage in WebView."
+        },
+        "pullToRefreshEnabled": {
+          "type": "boolean",
+          "description": "Enable swipe-to-refresh gesture wrapper."
+        },
+        "zoomControlsEnabled": {
+          "type": "boolean",
+          "description": "Enable pinch-to-zoom controls in WebView."
+        },
+        "fullscreenMode": {
+          "type": "boolean",
+          "description": "Enable immersive edge-to-edge fullscreen WebView."
+        },
+        "splashScreenEnabled": {
+          "type": "boolean",
+          "description": "Show branded launch splash screen."
+        },
+        "showTopBar": {
+          "type": "boolean",
+          "description": "Show native Material top toolbar with navigation controls."
+        },
+        "showBottomNav": {
+          "type": "boolean",
+          "description": "Show native bottom navigation bar mapped to site paths."
+        },
+        "bottomNavEntries": {
+          "type": "array",
+          "description": "Up to 4 native bottom bar items formatted as 'Label|/path'."
+        },
+        "permCamera": {
+          "type": "boolean",
+          "description": "Include CAMERA permission in generated manifest."
+        },
+        "permLocation": {
+          "type": "boolean",
+          "description": "Include ACCESS_FINE_LOCATION permission in generated manifest."
+        },
+        "permMicrophone": {
+          "type": "boolean",
+          "description": "Include RECORD_AUDIO permission in generated manifest."
+        },
+        "permFileUpload": {
+          "type": "boolean",
+          "description": "Enable WebChromeClient file chooser in generated MainActivity."
+        },
+        "customCss": {
+          "type": "string",
+          "description": "Custom CSS injected on page load."
+        },
+        "customJs": {
+          "type": "string",
+          "description": "Custom JavaScript injected on page finish."
+        },
+        "buildCount": {
+          "type": "integer",
+          "description": "Number of exported builds generated for this project."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every update."
+        }
+      },
+      "required": [
+        "userId",
+        "appName",
+        "packageName",
+        "websiteUrl",
+        "versionName",
+        "versionCode",
+        "status",
+        "primaryColorHex",
+        "splashColorHex",
+        "iconBgHex",
+        "iconGlyph",
+        "orientation",
+        "statusBarStyle",
+        "externalLinkMode",
+        "userAgentMode",
+        "customUserAgent",
+        "splashDurationMs",
+        "javascriptEnabled",
+        "domStorageEnabled",
+        "pullToRefreshEnabled",
+        "zoomControlsEnabled",
+        "fullscreenMode",
+        "splashScreenEnabled",
+        "showTopBar",
+        "showBottomNav",
+        "bottomNavEntries",
+        "permCamera",
+        "permLocation",
+        "permMicrophone",
+        "permFileUpload",
+        "customCss",
+        "customJs",
+        "buildCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BuildRecord": {
+      "title": "BuildRecord",
+      "description": "Immutable audit record of an exported Android Studio Gradle project archive generated for a WebAppProject.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Reference ID of the source WebAppProject."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Snapshot of app name at build time."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Snapshot of applicationId at build time."
+        },
+        "versionName": {
+          "type": "string",
+          "description": "Snapshot of versionName at build time."
+        },
+        "versionCode": {
+          "type": "integer",
+          "description": "Snapshot of versionCode at build time."
+        },
+        "artifactName": {
+          "type": "string",
+          "description": "Generated ZIP archive filename."
+        },
+        "exportTarget": {
+          "type": "string",
+          "enum": ["SAVED_ZIP", "SHARED_ZIP"],
+          "description": "How the build artifact was exported."
+        },
+        "fileCount": {
+          "type": "integer",
+          "description": "Number of generated files packaged inside the archive."
+        },
+        "archiveSizeBytes": {
+          "type": "integer",
+          "description": "Size of the exported ZIP archive in bytes."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETED"],
+          "description": "Terminal build status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when the build completed."
+        }
+      },
+      "required": [
+        "userId",
+        "projectId",
+        "appName",
+        "packageName",
+        "versionName",
+        "versionCode",
+        "artifactName",
+        "exportTarget",
+        "fileCount",
+        "archiveSizeBytes",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/WebAppProject" },
+      "description": "User-scoped Web2APK Android project configurations."
+    },
+    "/users/{userId}/builds/{buildId}": {
+      "schema": { "$ref": "#/entities/BuildRecord" },
+      "description": "User-scoped history of exported Android project ZIP builds."
+    }
+  }
+}

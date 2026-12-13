@@ -1,0 +1,177 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() >= 7 && val.size() <= 9 && val.matches('^#[0-9A-Fa-f]{6,8}$');
+    }
+
+    function isValidProject(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 30 &&
+             data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 100 &&
+             data.packageName.matches('^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$') &&
+             data.websiteUrl is string && data.websiteUrl.size() >= 4 && data.websiteUrl.size() <= 500 &&
+             data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 20 &&
+             data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 100000 &&
+             data.status in ['DRAFT', 'READY'] &&
+             isHexColor(data.primaryColorHex) &&
+             isHexColor(data.splashColorHex) &&
+             isHexColor(data.iconBgHex) &&
+             data.iconGlyph is string && data.iconGlyph.size() >= 1 && data.iconGlyph.size() <= 24 &&
+             data.orientation in ['PORTRAIT', 'LANDSCAPE', 'SENSOR'] &&
+             data.statusBarStyle in ['LIGHT_ICONS', 'DARK_ICONS'] &&
+             data.externalLinkMode in ['IN_APP', 'EXTERNAL_BROWSER', 'CUSTOM_TABS'] &&
+             data.userAgentMode in ['MOBILE_DEFAULT', 'DESKTOP', 'CUSTOM'] &&
+             data.customUserAgent is string && data.customUserAgent.size() <= 300 &&
+             data.splashDurationMs is int && data.splashDurationMs >= 500 && data.splashDurationMs <= 5000 &&
+             data.javascriptEnabled is bool &&
+             data.domStorageEnabled is bool &&
+             data.pullToRefreshEnabled is bool &&
+             data.zoomControlsEnabled is bool &&
+             data.fullscreenMode is bool &&
+             data.splashScreenEnabled is bool &&
+             data.showTopBar is bool &&
+             data.showBottomNav is bool &&
+             data.bottomNavEntries is list &&
+             data.bottomNavEntries.size() <= 4 &&
+             (data.bottomNavEntries.size() == 0 || (data.bottomNavEntries[0] is string && data.bottomNavEntries[0].size() <= 120)) &&
+             data.permCamera is bool &&
+             data.permLocation is bool &&
+             data.permMicrophone is bool &&
+             data.permFileUpload is bool &&
+             data.customCss is string && data.customCss.size() <= 4000 &&
+             data.customJs is string && data.customJs.size() <= 4000 &&
+             data.buildCount is int && data.buildCount >= 0 && data.buildCount <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBuildRecord(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             isValidId(data.projectId) &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 30 &&
+             data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 100 &&
+             data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 20 &&
+             data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 100000 &&
+             data.artifactName is string && data.artifactName.size() >= 1 && data.artifactName.size() <= 120 &&
+             data.exportTarget in ['SAVED_ZIP', 'SHARED_ZIP'] &&
+             data.fileCount is int && data.fileCount >= 1 && data.fileCount <= 500 &&
+             data.archiveSizeBytes is int && data.archiveSizeBytes >= 1 && data.archiveSizeBytes <= 50000000 &&
+             data.status == 'COMPLETED' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- USER-SCOPED WEB2APK PROJECTS ---
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'appName', 'packageName', 'websiteUrl', 'versionName', 'versionCode',
+                         'status', 'primaryColorHex', 'splashColorHex', 'iconBgHex', 'iconGlyph',
+                         'orientation', 'statusBarStyle', 'externalLinkMode', 'userAgentMode',
+                         'customUserAgent', 'splashDurationMs', 'javascriptEnabled', 'domStorageEnabled',
+                         'pullToRefreshEnabled', 'zoomControlsEnabled', 'fullscreenMode',
+                         'splashScreenEnabled', 'showTopBar', 'showBottomNav', 'bottomNavEntries',
+                         'permCamera', 'permLocation', 'permMicrophone', 'permFileUpload',
+                         'customCss', 'customJs', 'buildCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'appName', 'packageName', 'websiteUrl', 'versionName', 'versionCode',
+                         'status', 'primaryColorHex', 'splashColorHex', 'iconBgHex', 'iconGlyph',
+                         'orientation', 'statusBarStyle', 'externalLinkMode', 'userAgentMode',
+                         'customUserAgent', 'splashDurationMs', 'javascriptEnabled', 'domStorageEnabled',
+                         'pullToRefreshEnabled', 'zoomControlsEnabled', 'fullscreenMode',
+                         'splashScreenEnabled', 'showTopBar', 'showBottomNav', 'bottomNavEntries',
+                         'permCamera', 'permLocation', 'permMicrophone', 'permFileUpload',
+                         'customCss', 'customJs', 'buildCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().buildCount == 0 &&
+                       isValidProject(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Update project configuration fields
+                         (
+                           incoming().buildCount == existing().buildCount &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'appName', 'packageName', 'websiteUrl', 'versionName', 'versionCode',
+                             'status', 'primaryColorHex', 'splashColorHex', 'iconBgHex', 'iconGlyph',
+                             'orientation', 'statusBarStyle', 'externalLinkMode', 'userAgentMode',
+                             'customUserAgent', 'splashDurationMs', 'javascriptEnabled', 'domStorageEnabled',
+                             'pullToRefreshEnabled', 'zoomControlsEnabled', 'fullscreenMode',
+                             'splashScreenEnabled', 'showTopBar', 'showBottomNav', 'bottomNavEntries',
+                             'permCamera', 'permLocation', 'permMicrophone', 'permFileUpload',
+                             'customCss', 'customJs', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Record build export increment
+                         (
+                           incoming().buildCount == existing().buildCount + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['buildCount', 'status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+
+    // --- USER-SCOPED BUILD HISTORY RECORDS ---
+    match /users/{userId}/builds/{buildId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(buildId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(buildId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'projectId', 'appName', 'packageName', 'versionName', 'versionCode',
+                         'artifactName', 'exportTarget', 'fileCount', 'archiveSizeBytes', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'projectId', 'appName', 'packageName', 'versionName', 'versionCode',
+                         'artifactName', 'exportTarget', 'fileCount', 'archiveSizeBytes', 'status', 'createdAt'
+                       ]) &&
+                       isValidBuildRecord(incoming()) &&
+                       exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId));
+
+      // Build history records are immutable terminal logs
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidId(buildId);
+    }
+  }
+}

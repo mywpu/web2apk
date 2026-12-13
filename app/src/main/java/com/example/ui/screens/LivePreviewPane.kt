@@ -1,0 +1,449 @@
+package com.example.ui.screens
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.BottomNavItem
+import com.example.data.ProjectValidator
+import com.example.data.StatusBarStyle
+import com.example.data.UserAgentMode
+import com.example.data.WebAppProject
+import com.example.ui.components.AppIconBadge
+import com.example.ui.components.parseHexColor
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.delay
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun LivePreviewPane(
+    project: WebAppProject,
+    iconVersion: Int,
+    modifier: Modifier = Modifier
+) {
+    val targetUrl = remember(project.websiteUrl) {
+        ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
+    }
+    val primaryColor = remember(project.primaryColorHex) { parseHexColor(project.primaryColorHex) }
+    val splashColor = remember(project.splashColorHex) { parseHexColor(project.splashColorHex, Color(0xFF141413)) }
+    val statusBarContentColor = if (StatusBarStyle.fromWire(project.statusBarStyle) == StatusBarStyle.DARK_ICONS) {
+        Color(0xFF141413)
+    } else {
+        Color.White
+    }
+    val navTabs = remember(project.bottomNavEntries) {
+        project.bottomNavEntries.take(4).map { BottomNavItem.fromWire(it) }
+    }
+
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentUrl by remember(targetUrl) { mutableStateOf(targetUrl) }
+    var progress by remember { mutableIntStateOf(0) }
+    var isLoading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loadStartMs by remember { mutableLongStateOf(0L) }
+    var lastLoadDurationMs by remember { mutableLongStateOf(0L) }
+    var selectedNavIdx by remember { mutableIntStateOf(0) }
+    var showSplash by remember(project.splashScreenEnabled) { mutableStateOf(project.splashScreenEnabled) }
+    var splashTrigger by remember { mutableIntStateOf(0) }
+    var isExpandedFrame by remember { mutableStateOf(false) }
+
+    LaunchedEffect(splashTrigger, project.splashScreenEnabled, project.splashDurationMs) {
+        if (project.splashScreenEnabled && showSplash) {
+            delay(project.splashDurationMs.coerceIn(500L, 4000L))
+            showSplash = false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = if (isExpandedFrame) 8.dp else 18.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Simulator Control Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        showSplash = true
+                        splashTrigger += 1
+                    },
+                    enabled = project.splashScreenEnabled,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("replay_splash_button")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Splash", style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(
+                    onClick = {
+                        loadError = null
+                        webViewRef?.reload()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("preview_reload_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Reload", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            IconButton(
+                onClick = { isExpandedFrame = !isExpandedFrame },
+                modifier = Modifier.testTag("toggle_fullscreen_preview")
+            ) {
+                Icon(
+                    imageVector = if (isExpandedFrame) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                    contentDescription = if (isExpandedFrame) "Collapse simulator frame" else "Expand simulator frame"
+                )
+            }
+        }
+
+        // Phone Bezel Container
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(if (isExpandedFrame) 12.dp else 24.dp),
+            color = Color(0xFF141413),
+            border = BorderStroke(if (isExpandedFrame) 1.5.dp else 3.dp, Color(0xFF2B2B27)),
+            shadowElevation = 2.dp
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Real Live Android WebView (nothing at the top — pure website view)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .background(Color.White)
+                    ) {
+                        AndroidView(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("live_webview_simulator"),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    applyProjectSettings(this, project)
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            isLoading = true
+                                            loadError = null
+                                            loadStartMs = System.currentTimeMillis()
+                                            if (!url.isNullOrBlank()) currentUrl = url
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            isLoading = false
+                                            if (loadStartMs > 0L) {
+                                                lastLoadDurationMs = System.currentTimeMillis() - loadStartMs
+                                            }
+                                            if (!url.isNullOrBlank()) currentUrl = url
+                                            injectCustomScripts(view, project)
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                isLoading = false
+                                                loadError = error?.description?.toString() ?: "Unable to reach website."
+                                            }
+                                        }
+                                    }
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            progress = newProgress
+                                        }
+                                    }
+                                    loadUrl(targetUrl)
+                                    webViewRef = this
+                                }
+                            },
+                            update = { view ->
+                                applyProjectSettings(view, project)
+                                if (view.tag != targetUrl) {
+                                    view.tag = targetUrl
+                                    view.loadUrl(targetUrl)
+                                }
+                            }
+                        )
+
+                        if (loadError != null) {
+                            Surface(
+                                color = Color(0xFF141413).copy(alpha = 0.95f),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Page Failed to Load",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = loadError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    FilledTonalButton(onClick = {
+                                        loadError = null
+                                        webViewRef?.loadUrl(targetUrl)
+                                    }) {
+                                        Text("Retry")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Simulated Native Bottom Navigation Bar
+                    if (project.showBottomNav && navTabs.isNotEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                navTabs.forEachIndexed { idx, tab ->
+                                    val selected = selectedNavIdx == idx
+                                    Column(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                selectedNavIdx = idx
+                                                val dest = if (tab.path.startsWith("http")) {
+                                                    tab.path
+                                                } else {
+                                                    targetUrl.trimEnd('/') + "/" + tab.path.trimStart('/')
+                                                }
+                                                webViewRef?.loadUrl(dest)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Explore,
+                                            contentDescription = tab.label,
+                                            tint = if (selected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Branded Launch Splash Overlay
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showSplash && project.splashScreenEnabled,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(splashColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppIconBadge(
+                                appName = project.appName,
+                                iconBgHex = project.iconBgHex,
+                                iconGlyphWire = project.iconGlyph,
+                                projectKey = project.id.ifBlank { "draft_current" },
+                                iconVersion = iconVersion,
+                                size = 76.dp,
+                                shape = RoundedCornerShape(22.dp)
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = project.appName.ifBlank { "Web App" },
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "v${project.versionName}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Inspector Telemetry Footer
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = buildString {
+                    append(if (project.javascriptEnabled) "JS: ON" else "JS: OFF")
+                    append(" • ")
+                    append(UserAgentMode.fromWire(project.userAgentMode).label)
+                    if (project.customCss.isNotBlank() || project.customJs.isNotBlank()) {
+                        append(" • Scripts Injected")
+                    }
+                },
+                fontFamily = JetBrainsMonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (lastLoadDurationMs > 0L) {
+                Text(
+                    text = "${lastLoadDurationMs}ms",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun applyProjectSettings(view: WebView, project: WebAppProject) {
+    view.settings.javaScriptEnabled = project.javascriptEnabled
+    view.settings.domStorageEnabled = project.domStorageEnabled
+    view.settings.builtInZoomControls = project.zoomControlsEnabled
+    view.settings.displayZoomControls = false
+    view.settings.setSupportZoom(project.zoomControlsEnabled)
+    view.settings.loadWithOverviewMode = true
+    view.settings.useWideViewPort = true
+    view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    when (UserAgentMode.fromWire(project.userAgentMode)) {
+        UserAgentMode.DESKTOP -> {
+            view.settings.userAgentString =
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        }
+        UserAgentMode.CUSTOM -> {
+            if (project.customUserAgent.isNotBlank()) {
+                view.settings.userAgentString = project.customUserAgent.trim()
+            }
+        }
+        UserAgentMode.MOBILE_DEFAULT -> {
+            view.settings.userAgentString = null
+        }
+    }
+}
+
+private fun injectCustomScripts(view: WebView?, project: WebAppProject) {
+    if (view == null || !project.javascriptEnabled) return
+    if (project.customCss.isNotBlank()) {
+        val escaped = project.customCss
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", " ")
+        view.evaluateJavascript(
+            "(function(){var s=document.createElement('style');s.innerHTML='$escaped';document.head.appendChild(s);})();",
+            null
+        )
+    }
+    if (project.customJs.isNotBlank()) {
+        view.evaluateJavascript(project.customJs, null)
+    }
+}

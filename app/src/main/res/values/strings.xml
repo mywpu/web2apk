@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Web2APK</string>
+    <string name="auth_headline">Web2APK</string>
+    <string name="auth_subtitle">Package any website into a clean Android WebView project with live preview and Gradle export.</string>
+    <string name="action_sign_in_google">Continue with Google</string>
+    <string name="action_sign_out">Sign out</string>
+    <string name="nav_projects">Projects</string>
+    <string name="nav_builder">Builder</string>
+    <string name="nav_builds">Builds</string>
+    <string name="empty_projects_title">No projects yet</string>
+    <string name="empty_projects_subtitle">Enter a website URL above or choose a preset to create your first Android project.</string>
+    <string name="empty_builds_title">No exported archives yet</string>
+    <string name="empty_builds_subtitle">Export a project ZIP from the Builder tab and it will appear here.</string>
+</resources>
