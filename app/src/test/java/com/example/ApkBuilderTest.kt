@@ -16,7 +16,7 @@ class ApkBuilderTest {
         val templateFile = File("src/main/assets/web2apk_template.apk")
         assertTrue("Template APK must exist at ${templateFile.absolutePath}", templateFile.exists())
 
-        val iconPng = File("src/main/res/drawable/ic_web2apk_ocean.png").readBytes()
+        val iconPng = File("src/main/res/drawable/ic_web2apk_launcher.png").readBytes()
         val keyDir = File("/tmp/web2apk_test_keys").apply { mkdirs() }
         val identity = ApkSigner.loadOrCreateIdentity(keyDir)
 

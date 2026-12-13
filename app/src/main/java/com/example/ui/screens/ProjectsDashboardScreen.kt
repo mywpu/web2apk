@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ import com.example.ui.UiState
 import com.example.ui.components.AppIconBadge
 import com.example.ui.components.ProjectStatusPill
 import com.example.ui.components.cardBackdropBrush
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.FrostedCardDark
 import com.example.ui.theme.MatteBlack
 import com.example.ui.theme.MutedGrayText
@@ -108,9 +110,11 @@ fun ProjectsDashboardScreen(
     onOpenProject: (WebAppProject, BuilderTab) -> Unit,
     onDuplicateProject: (WebAppProject) -> Unit,
     onDeleteProject: (WebAppProject) -> Unit,
+    onLanguageClick: () -> Unit,
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     var projectPendingDelete by remember { mutableStateOf<WebAppProject?>(null) }
     var showQuickCreateDialog by remember { mutableStateOf(false) }
     var quickUrlInput by remember { mutableStateOf("") }
@@ -166,7 +170,7 @@ fun ProjectsDashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Hi, $userFirstName 👋",
+                            text = s.greeting,
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             color = MatteBlack,
@@ -176,9 +180,9 @@ fun ProjectsDashboardScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (projectsList.isEmpty()) {
-                                "Turn any website into an app"
+                                s.homeSubtitleEmpty
                             } else {
-                                "${projectsList.size} apps · $totalBuilds exported builds"
+                                s.homeSubtitleStats(projectsList.size, totalBuilds)
                             },
                             style = MaterialTheme.typography.bodyLarge,
                             color = MutedGrayText
@@ -187,31 +191,56 @@ fun ProjectsDashboardScreen(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onAvatarClick)
-                            .testTag("account_avatar_button"),
-                        color = SoftPillGray,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, SoftBorderGray)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!userPhotoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = userPhotoUrl,
-                                contentDescription = "Account profile",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onLanguageClick)
+                                .testTag("language_picker_button"),
+                            color = SoftPillGray,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, SoftBorderGray)
+                        ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = userInitial,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MatteBlack
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = s.languageTitle,
+                                    tint = MatteBlack,
+                                    modifier = Modifier.size(21.dp)
                                 )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onAvatarClick)
+                                .testTag("account_avatar_button"),
+                            color = SoftPillGray,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, SoftBorderGray)
+                        ) {
+                            if (!userPhotoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = userPhotoUrl,
+                                    contentDescription = s.workspaceTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = userInitial,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MatteBlack
+                                    )
+                                }
                             }
                         }
                     }
@@ -241,7 +270,7 @@ fun ProjectsDashboardScreen(
                         ) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Search apps or paste URL...",
+                                    text = s.searchPlaceholder,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MutedGrayText
                                 )
@@ -326,16 +355,16 @@ fun ProjectsDashboardScreen(
                     ) {
                         Text(
                             text = if (showingTemplatesOnly || projectsList.isEmpty()) {
-                                "Starter templates"
+                                s.starterTemplates
                             } else {
-                                "Your apps"
+                                s.yourApps
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MatteBlack
                         )
                         Text(
-                            text = "+ New app",
+                            text = s.newApp,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MutedGrayText,
@@ -356,10 +385,10 @@ fun ProjectsDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         val pills = listOf(
-                            Triple("All", null as String?, "filter_all"),
-                            Triple("Ready", ProjectStatus.READY.wire, "filter_ready"),
-                            Triple("Draft", ProjectStatus.DRAFT.wire, "filter_draft"),
-                            Triple("Templates", FILTER_TEMPLATES, "filter_templates")
+                            Triple(s.filterAll, null as String?, "filter_all"),
+                            Triple(s.filterReady, ProjectStatus.READY.wire, "filter_ready"),
+                            Triple(s.filterDraft, ProjectStatus.DRAFT.wire, "filter_draft"),
+                            Triple(s.filterTemplates, FILTER_TEMPLATES, "filter_templates")
                         )
                         items(pills, key = { it.third }) { (label, filterValue, tag) ->
                             val selected = statusFilter == filterValue
@@ -450,14 +479,14 @@ fun ProjectsDashboardScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "Have your own URL?",
+                                                text = s.haveOwnUrl,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MatteBlack
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = "Tap any starter above or enter a custom website address.",
+                                                text = s.tapStarterHint,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MutedGrayText
                                             )
@@ -472,7 +501,7 @@ fun ProjectsDashboardScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Add,
-                                                contentDescription = "Create app",
+                                                contentDescription = s.createApp,
                                                 tint = PureWhite,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -495,14 +524,14 @@ fun ProjectsDashboardScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "No matching apps",
+                                        text = s.noMatchingApps,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MatteBlack
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Try a different search term or switch filter pills.",
+                                        text = s.tryDifferentFilter,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MutedGrayText
                                     )
@@ -533,7 +562,7 @@ fun ProjectsDashboardScreen(
                         item(key = "starter_blueprints_compact") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
-                                    text = "Quick starters",
+                                    text = s.quickStarters,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MatteBlack,
@@ -590,7 +619,7 @@ fun ProjectsDashboardScreen(
             shape = RoundedCornerShape(24.dp),
             title = {
                 Text(
-                    text = "New Android App",
+                    text = s.newAndroidApp,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MatteBlack
@@ -599,7 +628,7 @@ fun ProjectsDashboardScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter the website URL you want to wrap as an Android project.",
+                        text = s.enterWebsiteUrlPrompt,
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedGrayText
                     )
@@ -629,12 +658,12 @@ fun ProjectsDashboardScreen(
                     ),
                     modifier = Modifier.testTag("confirm_quick_create_button")
                 ) {
-                    Text("Create App")
+                    Text(s.createApp)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showQuickCreateDialog = false }) {
-                    Text("Cancel", color = MutedGrayText)
+                    Text(s.cancel, color = MutedGrayText)
                 }
             }
         )
@@ -645,10 +674,10 @@ fun ProjectsDashboardScreen(
             onDismissRequest = { projectPendingDelete = null },
             containerColor = PureWhite,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Delete app?", fontWeight = FontWeight.Bold) },
+            title = { Text(s.deleteAppTitle, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Remove \"${pending.appName}\" (${pending.packageName}) from your workspace?",
+                    s.deleteAppMessage(pending.appName, pending.packageName),
                     color = MutedGrayText
                 )
             },
@@ -665,12 +694,12 @@ fun ProjectsDashboardScreen(
                     ),
                     modifier = Modifier.testTag("confirm_delete_project")
                 ) {
-                    Text("Delete")
+                    Text(s.delete)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { projectPendingDelete = null }) {
-                    Text("Cancel", color = MutedGrayText)
+                    Text(s.cancel, color = MutedGrayText)
                 }
             }
         )
@@ -848,7 +877,7 @@ private fun ProjectVisualCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = project.appName.ifBlank { "Untitled App" },
+                        text = project.appName.ifBlank { LocalAppStrings.current.untitledApp },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = PureWhite,

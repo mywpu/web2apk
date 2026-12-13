@@ -68,6 +68,7 @@ import com.example.ui.components.GroupedSettingsCard
 import com.example.ui.components.ProjectIconStorage
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.formatFileSize
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberDraft
 import com.example.ui.theme.CodeAccent
 import com.example.ui.theme.CodeBg
@@ -100,6 +101,7 @@ fun CodeExportPane(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     val projectKey = project.id.ifBlank { "draft_current" }
@@ -153,7 +155,7 @@ fun CodeExportPane(
         // Signed APK Builder Card
         item(key = "apk_build_actions") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Signed Android APK")
+                SectionHeader(title = s.signedAndroidApk)
                 GroupedSettingsCard {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -206,9 +208,9 @@ fun CodeExportPane(
                                 )
                                 Text(
                                     text = if (customIconFile != null) {
-                                        "Website icon embedded as launcher icon"
+                                        s.websiteIconEmbedded
                                     } else {
-                                        "Using monogram icon (paste a URL to auto-fetch site icon)"
+                                        s.monogramIconHint
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MatteBlack
@@ -249,7 +251,7 @@ fun CodeExportPane(
                                 } else {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save APK", fontWeight = FontWeight.Bold)
+                                    Text(s.saveApk, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -308,14 +310,14 @@ fun CodeExportPane(
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = null, tint = MatteBlack, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Share APK", color = MatteBlack, fontWeight = FontWeight.SemiBold)
+                                Text(s.shareApk, color = MatteBlack, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
                         if (hasBlockingErrors) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Resolve required preflight checks below before generating APK.",
+                                text = s.resolvePreflightError,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -328,7 +330,7 @@ fun CodeExportPane(
         // Preflight Checklist
         item(key = "preflight_checklist") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Preflight Checks")
+                SectionHeader(title = s.preflightChecks)
                 GroupedSettingsCard {
                     preflightChecks.forEachIndexed { idx, check ->
                         val icon = when {
@@ -385,8 +387,8 @@ fun CodeExportPane(
         item(key = "source_inspector") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
-                    title = "Generated App Manifest & Code",
-                    subtitle = "Preview the Android configuration embedded in your APK"
+                    title = s.generatedManifestCode,
+                    subtitle = s.generatedManifestSubtitle
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

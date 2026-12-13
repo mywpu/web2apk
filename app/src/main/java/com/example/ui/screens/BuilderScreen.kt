@@ -96,6 +96,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SettingSwitchRow
 import com.example.ui.components.cardBackdropBrush
 import com.example.ui.components.glyphVector
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberDraft
 import com.example.ui.theme.FrostedCardDark
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -129,6 +130,7 @@ fun BuilderScreen(
     onNavigateBackToProjects: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     BackHandler { onNavigateBackToProjects() }
 
     // Automatically fetch website icon whenever user enters a new real domain
@@ -188,7 +190,7 @@ fun BuilderScreen(
                 items(BuilderTab.entries, key = { it.name }) { tab ->
                     val selected = activeTab == tab
                     Text(
-                        text = tab.label,
+                        text = s.builderTabLabel(tab),
                         fontSize = if (selected) 18.sp else 15.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) MatteBlack else MutedGrayText,
@@ -262,7 +264,7 @@ fun BuilderScreen(
                             )
                         ) {
                             Text(
-                                text = "Build & Export APK",
+                                text = s.buildExportApk,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -416,7 +418,7 @@ private fun DetailHeroCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = project.appName.ifBlank { "Untitled App" },
+                        text = project.appName.ifBlank { LocalAppStrings.current.untitledApp },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = PureWhite,
@@ -589,6 +591,7 @@ private fun SetupTabContent(
     onFetchWebsiteIcon: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     val isPackageValid = ProjectValidator.PACKAGE_NAME_REGEX.matches(project.packageName.trim())
 
     LazyColumn(
@@ -608,13 +611,13 @@ private fun SetupTabContent(
                     icon = Icons.Rounded.Code,
                     label = if (project.javascriptEnabled) "JS On" else "JS Off"
                 )
-                MetricBadgeChip(icon = Icons.Rounded.VerifiedUser, label = "Signed APK")
+                MetricBadgeChip(icon = Icons.Rounded.VerifiedUser, label = s.signedApkBadge)
             }
         }
 
         item(key = "identity_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "App Identity")
+                SectionHeader(title = s.appIdentity)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -623,12 +626,12 @@ private fun SetupTabContent(
                         OutlinedTextField(
                             value = project.websiteUrl,
                             onValueChange = { url -> onUpdateDraft { it.copy(websiteUrl = url.take(500)) } },
-                            label = { Text("Website URL") },
+                            label = { Text(s.websiteUrl) },
                             placeholder = { Text("https://example.com") },
                             supportingText = {
                                 Text(
-                                    if (isFetchingIcon) "Fetching website icon..."
-                                    else "Website icon is automatically applied as the app icon"
+                                    if (isFetchingIcon) s.fetchingWebsiteIcon
+                                    else s.websiteIconAutoApplied
                                 )
                             },
                             trailingIcon = {
@@ -664,8 +667,8 @@ private fun SetupTabContent(
                         OutlinedTextField(
                             value = project.appName,
                             onValueChange = { name -> onUpdateDraft { it.copy(appName = name.take(30)) } },
-                            label = { Text("App Name") },
-                            supportingText = { Text("${project.appName.trim().length} / 30 characters") },
+                            label = { Text(s.appName) },
+                            supportingText = { Text(s.charactersCount(project.appName.trim().length)) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -678,12 +681,12 @@ private fun SetupTabContent(
                             onValueChange = { pkg ->
                                 onUpdateDraft { it.copy(packageName = pkg.lowercase().replace(" ", "").take(100)) }
                             },
-                            label = { Text("Package ID") },
+                            label = { Text(s.packageId) },
                             isError = project.packageName.isNotBlank() && !isPackageValid,
                             supportingText = {
                                 Text(
                                     if (isPackageValid) "Android applicationId"
-                                    else "Use lowercase dot-separated segments (e.g. com.company.app)"
+                                    else s.packageIdHint
                                 )
                             },
                             trailingIcon = {
@@ -696,7 +699,7 @@ private fun SetupTabContent(
                                         onUpdateDraft { it.copy(packageName = generated) }
                                     }
                                 ) {
-                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto-generate package ID")
+                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = s.packageId)
                                 }
                             },
                             singleLine = true,
@@ -714,7 +717,7 @@ private fun SetupTabContent(
                             OutlinedTextField(
                                 value = project.versionName,
                                 onValueChange = { ver -> onUpdateDraft { it.copy(versionName = ver.take(20)) } },
-                                label = { Text("Version Name") },
+                                label = { Text(s.versionName) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f)
@@ -725,7 +728,7 @@ private fun SetupTabContent(
                                     val parsed = codeStr.filter { it.isDigit() }.toLongOrNull() ?: 1L
                                     onUpdateDraft { it.copy(versionCode = parsed.coerceIn(1L, 100000L)) }
                                 },
-                                label = { Text("Version Code") },
+                                label = { Text(s.versionCode) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 shape = RoundedCornerShape(14.dp),
@@ -739,7 +742,7 @@ private fun SetupTabContent(
 
         item(key = "behavior_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Manifest & Status")
+                SectionHeader(title = s.manifestAndStatus)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -747,7 +750,7 @@ private fun SetupTabContent(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "Screen Orientation",
+                                s.screenOrientation,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MatteBlack
@@ -758,7 +761,7 @@ private fun SetupTabContent(
                             ) {
                                 AppOrientation.entries.forEach { mode ->
                                     PillOptionChip(
-                                        label = mode.label,
+                                        label = s.orientationLabel(mode),
                                         selected = project.orientation == mode.wire,
                                         onClick = { onUpdateDraft { it.copy(orientation = mode.wire) } }
                                     )
@@ -770,7 +773,7 @@ private fun SetupTabContent(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "Project Status",
+                                s.projectStatus,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MatteBlack
@@ -778,7 +781,7 @@ private fun SetupTabContent(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ProjectStatus.entries.forEach { st ->
                                     PillOptionChip(
-                                        label = st.label,
+                                        label = s.statusLabel(st),
                                         selected = project.status == st.wire,
                                         onClick = { onUpdateDraft { it.copy(status = st.wire) } }
                                     )
@@ -807,6 +810,7 @@ private fun DesignTabContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     val projectKey = project.id.ifBlank { "draft_current" }
     val hasCustomImage = remember(projectKey, iconVersion) {
         ProjectIconStorage.iconFile(context, projectKey).let { it.exists() && it.length() > 0L }
@@ -839,7 +843,7 @@ private fun DesignTabContent(
     ) {
         item(key = "icon_section") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Launcher Icon")
+                SectionHeader(title = s.launcherIcon)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -893,7 +897,7 @@ private fun DesignTabContent(
                                     } else {
                                         Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Fetch from URL", maxLines = 1)
+                                        Text(s.fetchFromUrl, maxLines = 1)
                                     }
                                 }
                                 OutlinedButton(
@@ -910,7 +914,7 @@ private fun DesignTabContent(
                                 ) {
                                     Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Upload PNG", maxLines = 1, color = MatteBlack)
+                                    Text(s.uploadPng, maxLines = 1, color = MatteBlack)
                                 }
                                 if (hasCustomImage) {
                                     TextButton(
@@ -923,7 +927,7 @@ private fun DesignTabContent(
                                     ) {
                                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Reset to vector", color = MutedGrayText)
+                                        Text(s.resetToVector, color = MutedGrayText)
                                     }
                                 }
                             }
@@ -932,13 +936,13 @@ private fun DesignTabContent(
                         HorizontalDivider(color = SoftBorderGray)
 
                         HexColorSwatchRow(
-                            label = "Icon Background",
+                            label = s.iconBackground,
                             selectedHex = project.iconBgHex,
                             onSelectHex = { hex -> onUpdateDraft { it.copy(iconBgHex = hex) } }
                         )
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Glyph", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(s.glyph, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -980,7 +984,7 @@ private fun DesignTabContent(
 
         item(key = "theme_splash") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Theme & Splash")
+                SectionHeader(title = s.themeAndSplash)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -1006,8 +1010,8 @@ private fun DesignTabContent(
                     HorizontalDivider(color = SoftBorderGray)
 
                     SettingSwitchRow(
-                        title = "Launch Splash Screen",
-                        subtitle = "Show branded overlay while the first page loads",
+                        title = s.launchSplashScreen,
+                        subtitle = s.launchSplashSubtitle,
                         checked = project.splashScreenEnabled,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(splashScreenEnabled = v) } },
                         testTag = "switch_splash_screen",
@@ -1029,7 +1033,7 @@ private fun DesignTabContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Duration", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(s.duration, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         text = "${project.splashDurationMs} ms",
                                         fontFamily = JetBrainsMonoFontFamily,
@@ -1169,6 +1173,7 @@ private fun EngineTabContent(
     onUpdateDraft: ((WebAppProject) -> WebAppProject) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
@@ -1176,32 +1181,32 @@ private fun EngineTabContent(
     ) {
         item(key = "webview_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "WebView Runtime")
+                SectionHeader(title = s.webviewRuntime)
                 GroupedSettingsCard {
                     SettingSwitchRow(
-                        title = "JavaScript",
-                        subtitle = "Enable script execution inside WebView",
+                        title = s.javascriptTitle,
+                        subtitle = s.javascriptSubtitle,
                         checked = project.javascriptEnabled,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(javascriptEnabled = v) } },
                         testTag = "switch_javascript"
                     )
                     SettingSwitchRow(
-                        title = "DOM Storage",
-                        subtitle = "Enable localStorage and sessionStorage",
+                        title = s.domStorageTitle,
+                        subtitle = s.domStorageSubtitle,
                         checked = project.domStorageEnabled,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(domStorageEnabled = v) } },
                         testTag = "switch_dom_storage"
                     )
                     SettingSwitchRow(
-                        title = "Pull-to-Refresh",
-                        subtitle = "Wrap WebView in SwipeRefreshLayout",
+                        title = s.pullToRefreshTitle,
+                        subtitle = s.pullToRefreshSubtitle,
                         checked = project.pullToRefreshEnabled,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(pullToRefreshEnabled = v) } },
                         testTag = "switch_pull_refresh"
                     )
                     SettingSwitchRow(
-                        title = "Pinch-to-Zoom",
-                        subtitle = "Allow multi-touch page zoom",
+                        title = s.pinchZoomTitle,
+                        subtitle = s.pinchZoomSubtitle,
                         checked = project.zoomControlsEnabled,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(zoomControlsEnabled = v) } },
                         testTag = "switch_zoom_controls",
@@ -1213,28 +1218,28 @@ private fun EngineTabContent(
 
         item(key = "routing_ua_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "Links & User-Agent")
+                SectionHeader(title = s.linksAndUserAgent)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("External Domains", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(s.externalDomains, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ExternalLinkMode.entries.forEach { mode ->
                                     PillOptionChip(
-                                        label = mode.label,
+                                        label = s.externalLinkLabel(mode),
                                         selected = project.externalLinkMode == mode.wire,
                                         onClick = { onUpdateDraft { it.copy(externalLinkMode = mode.wire) } }
                                     )
                                 }
                             }
                             Text(
-                                text = ExternalLinkMode.fromWire(project.externalLinkMode).description,
+                                text = s.externalLinkDesc(ExternalLinkMode.fromWire(project.externalLinkMode)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedGrayText
                             )
@@ -1243,7 +1248,7 @@ private fun EngineTabContent(
                         HorizontalDivider(color = SoftBorderGray)
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("User-Agent", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(s.userAgent, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1260,7 +1265,7 @@ private fun EngineTabContent(
                                 OutlinedTextField(
                                     value = project.customUserAgent,
                                     onValueChange = { ua -> onUpdateDraft { it.copy(customUserAgent = ua.take(300)) } },
-                                    label = { Text("Custom User-Agent") },
+                                    label = { Text(s.userAgent) },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     shape = RoundedCornerShape(14.dp),
@@ -1276,38 +1281,38 @@ private fun EngineTabContent(
         item(key = "permissions_group") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SectionHeader(title = "App Runtime Permissions")
+                    SectionHeader(title = s.appRuntimePermissions)
                     Text(
-                        text = "Requested automatically by the generated APK on launch, in WebView (WebRTC / GPS), and via Web2ApkPermissions",
+                        text = s.permissionsSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedGrayText
                     )
                 }
                 GroupedSettingsCard {
                     SettingSwitchRow(
-                        title = "File Uploads",
-                        subtitle = "Enable native system file picker for <input type=\"file\">",
+                        title = s.fileUploads,
+                        subtitle = s.fileUploadsSubtitle,
                         checked = project.permFileUpload,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permFileUpload = v) } },
                         testTag = "switch_perm_upload"
                     )
                     SettingSwitchRow(
-                        title = "Camera",
-                        subtitle = "Requests CAMERA at runtime on launch & for WebRTC video",
+                        title = s.camera,
+                        subtitle = s.cameraSubtitle,
                         checked = project.permCamera,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permCamera = v) } },
                         testTag = "switch_perm_camera"
                     )
                     SettingSwitchRow(
-                        title = "Location",
-                        subtitle = "Requests GPS location at runtime & for HTML5 Geolocation",
+                        title = s.location,
+                        subtitle = s.locationSubtitle,
                         checked = project.permLocation,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permLocation = v) } },
                         testTag = "switch_perm_location"
                     )
                     SettingSwitchRow(
-                        title = "Microphone",
-                        subtitle = "Requests RECORD_AUDIO at runtime & for WebRTC audio",
+                        title = s.microphone,
+                        subtitle = s.microphoneSubtitle,
                         checked = project.permMicrophone,
                         onCheckedChange = { v -> onUpdateDraft { it.copy(permMicrophone = v) } },
                         testTag = "switch_perm_mic",
@@ -1319,7 +1324,7 @@ private fun EngineTabContent(
 
         item(key = "script_injection") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "CSS & JS Injection")
+                SectionHeader(title = s.cssJsInjection)
                 GroupedSettingsCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -1328,7 +1333,7 @@ private fun EngineTabContent(
                         OutlinedTextField(
                             value = project.customCss,
                             onValueChange = { css -> onUpdateDraft { it.copy(customCss = css.take(4000)) } },
-                            label = { Text("Custom CSS") },
+                            label = { Text(s.customCss) },
                             placeholder = { Text("header { display: none !important; }") },
                             minLines = 3,
                             maxLines = 6,
@@ -1341,7 +1346,7 @@ private fun EngineTabContent(
                         OutlinedTextField(
                             value = project.customJs,
                             onValueChange = { js -> onUpdateDraft { it.copy(customJs = js.take(4000)) } },
-                            label = { Text("Custom JavaScript") },
+                            label = { Text(s.customJs) },
                             placeholder = { Text("console.log('App ready');") },
                             minLines = 3,
                             maxLines = 6,

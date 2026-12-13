@@ -36,12 +36,15 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +86,10 @@ import com.example.ui.BuilderTab
 import com.example.ui.StudioDestination
 import com.example.ui.UiState
 import com.example.ui.Web2ApkViewModel
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LanguagePreferences
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.BuilderScreen
 import com.example.ui.screens.BuildsHistoryScreen
 import com.example.ui.screens.ProjectsDashboardScreen
@@ -117,14 +125,31 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    Web2ApkStudioShell()
+    val context = LocalContext.current
+    var selectedLanguage by remember { mutableStateOf(LanguagePreferences.load(context)) }
+    val strings = remember(selectedLanguage) { stringsFor(selectedLanguage) }
+
+    CompositionLocalProvider(LocalAppStrings provides strings) {
+        Web2ApkStudioShell(
+            selectedLanguage = selectedLanguage,
+            onSelectLanguage = { lang ->
+                selectedLanguage = lang
+                LanguagePreferences.save(context, lang)
+            }
+        )
+    }
 }
 
 @Composable
-private fun Web2ApkStudioShell() {
+private fun Web2ApkStudioShell(
+    selectedLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showWorkspaceDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     val viewModel: Web2ApkViewModel = viewModel(
         factory = viewModelFactory {
@@ -207,6 +232,7 @@ private fun Web2ApkStudioShell() {
                         Spacer(modifier = Modifier.height(16.dp))
                         StudioDestination.entries.forEach { dest ->
                             val selected = destination == dest
+                            val label = s.destinationLabel(dest)
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { viewModel.navigateTo(dest) },
@@ -214,10 +240,10 @@ private fun Web2ApkStudioShell() {
                                 icon = {
                                     Icon(
                                         imageVector = destinationIcon(dest, selected),
-                                        contentDescription = dest.label
+                                        contentDescription = label
                                     )
                                 },
-                                label = { Text(dest.label) }
+                                label = { Text(label) }
                             )
                         }
                         Spacer(modifier = Modifier.weight(1f))
@@ -228,10 +254,10 @@ private fun Web2ApkStudioShell() {
                             icon = {
                                 Icon(
                                     imageVector = if (showWorkspaceDialog) Icons.Rounded.Info else Icons.Outlined.Info,
-                                    contentDescription = "Workspace"
+                                    contentDescription = s.navInfo
                                 )
                             },
-                            label = { Text("Info") }
+                            label = { Text(s.navInfo) }
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                     }
@@ -260,6 +286,7 @@ private fun Web2ApkStudioShell() {
                             onOpenProject = { project, tab -> viewModel.openProject(context, project, tab) },
                             onDuplicateProject = viewModel::duplicateProject,
                             onDeleteProject = viewModel::deleteProject,
+                            onLanguageClick = { showLanguageDialog = true },
                             onAvatarClick = { showWorkspaceDialog = true }
                         )
                         StudioDestination.BUILDER -> BuilderScreen(
@@ -292,30 +319,90 @@ private fun Web2ApkStudioShell() {
     }
 
     if (showWorkspaceDialog) {
+        val currentLangDisplay = if (selectedLanguage == AppLanguage.AUTO) {
+            s.systemDefaultLanguage
+        } else {
+            selectedLanguage.nativeName
+        }
         AlertDialog(
             onDismissRequest = { showWorkspaceDialog = false },
             containerColor = PureWhite,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Web2APK Studio", fontWeight = FontWeight.Bold, color = MatteBlack) },
+            title = { Text(s.workspaceTitle, fontWeight = FontWeight.Bold, color = MatteBlack) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Version v${BuildConfig.VERSION_NAME} • On-Device Local Workspace",
+                        text = s.versionWorkspaceSubtitle(BuildConfig.VERSION_NAME),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MatteBlack
                     )
                     Text(
-                        text = "$projectsCount saved projects • $buildsCount built APKs",
+                        text = s.workspaceStats(projectsCount, buildsCount),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedGrayText
                     )
                     Text(
-                        text = "All projects, icons, and signed v1/v2 APK builds stay private on this device with no sign-in required.",
+                        text = s.workspacePrivacyNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedGrayText
                     )
                     HorizontalDivider(color = SoftBorderGray)
+                    Surface(
+                        color = SoftPillGray,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showWorkspaceDialog = false
+                                showLanguageDialog = true
+                            }
+                            .testTag("workspace_language_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = s.languageTitle,
+                                    tint = MatteBlack,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = s.languageTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MatteBlack
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = currentLangDisplay,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MutedGrayText
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MutedGrayText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                     if (!updateStatusLabel.isNullOrBlank()) {
                         Text(
                             text = updateStatusLabel.orEmpty(),
@@ -354,14 +441,14 @@ private fun Web2ApkStudioShell() {
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check Update", maxLines = 1)
+                            Text(s.checkUpdate, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { openExternalUrl(UpdateChecker.RELEASES_PAGE_URL) },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.testTag("open_releases_page_button")
                         ) {
-                            Text("Releases", color = MatteBlack)
+                            Text(s.releases, color = MatteBlack)
                         }
                     }
                 }
@@ -371,7 +458,95 @@ private fun Web2ApkStudioShell() {
                     onClick = { showWorkspaceDialog = false },
                     modifier = Modifier.testTag("close_workspace_dialog_button")
                 ) {
-                    Text("Done", color = MatteBlack, fontWeight = FontWeight.SemiBold)
+                    Text(s.done, color = MatteBlack, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Translate,
+                        contentDescription = null,
+                        tint = MatteBlack,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = s.languageTitle,
+                        fontWeight = FontWeight.Bold,
+                        color = MatteBlack
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        val isSelected = selectedLanguage == lang
+                        val label = if (lang == AppLanguage.AUTO) {
+                            s.systemDefaultLanguage
+                        } else {
+                            lang.nativeName
+                        }
+                        Surface(
+                            color = if (isSelected) MatteBlack else SoftPillGray.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onSelectLanguage(lang)
+                                    showLanguageDialog = false
+                                }
+                                .testTag("language_option_${lang.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) PureWhite else MatteBlack
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = PureWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showLanguageDialog = false },
+                    modifier = Modifier.testTag("close_language_dialog_button")
+                ) {
+                    Text(s.done, color = MatteBlack, fontWeight = FontWeight.SemiBold)
                 }
             }
         )
@@ -386,7 +561,7 @@ private fun Web2ApkStudioShell() {
             title = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "New Update Available",
+                        text = s.newUpdateAvailable,
                         fontWeight = FontWeight.Bold,
                         color = MatteBlack
                     )
@@ -429,7 +604,7 @@ private fun Web2ApkStudioShell() {
                         }
                     } else {
                         Text(
-                            text = "A new version of Web2APK is ready on GitHub Releases.",
+                            text = s.updateReadyFallback,
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedGrayText
                         )
@@ -456,7 +631,7 @@ private fun Web2ApkStudioShell() {
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download Update")
+                    Text(s.downloadUpdate)
                 }
             },
             dismissButton = {
@@ -464,7 +639,7 @@ private fun Web2ApkStudioShell() {
                     onClick = { viewModel.dismissUpdateDialog() },
                     modifier = Modifier.testTag("dismiss_update_button")
                 ) {
-                    Text("Later", color = MutedGrayText)
+                    Text(s.later, color = MutedGrayText)
                 }
             }
         )
@@ -478,6 +653,7 @@ private fun MinimalistBottomNavBar(
     onSelectDestination: (StudioDestination) -> Unit,
     onOpenInfo: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     Surface(
         color = PureWhite,
         modifier = Modifier.fillMaxWidth()
@@ -497,7 +673,7 @@ private fun MinimalistBottomNavBar(
                     selected = currentDestination == StudioDestination.PROJECTS && !infoDialogOpen,
                     activeIcon = Icons.Rounded.Home,
                     inactiveIcon = Icons.Outlined.Home,
-                    contentDescription = "Projects",
+                    contentDescription = s.navProjects,
                     testTag = "nav_projects",
                     onClick = { onSelectDestination(StudioDestination.PROJECTS) }
                 )
@@ -505,7 +681,7 @@ private fun MinimalistBottomNavBar(
                     selected = currentDestination == StudioDestination.BUILDS && !infoDialogOpen,
                     activeIcon = Icons.Rounded.Schedule,
                     inactiveIcon = Icons.Outlined.Schedule,
-                    contentDescription = "Build History",
+                    contentDescription = s.navBuilds,
                     testTag = "nav_builds",
                     onClick = { onSelectDestination(StudioDestination.BUILDS) }
                 )
@@ -513,7 +689,7 @@ private fun MinimalistBottomNavBar(
                     selected = currentDestination == StudioDestination.BUILDER && !infoDialogOpen,
                     activeIcon = Icons.Rounded.Layers,
                     inactiveIcon = Icons.Outlined.Layers,
-                    contentDescription = "Builder",
+                    contentDescription = s.navBuilder,
                     testTag = "nav_builder",
                     onClick = { onSelectDestination(StudioDestination.BUILDER) }
                 )
@@ -521,7 +697,7 @@ private fun MinimalistBottomNavBar(
                     selected = infoDialogOpen,
                     activeIcon = Icons.Rounded.Info,
                     inactiveIcon = Icons.Outlined.Info,
-                    contentDescription = "Workspace Info",
+                    contentDescription = s.navInfo,
                     testTag = "nav_info",
                     onClick = onOpenInfo
                 )

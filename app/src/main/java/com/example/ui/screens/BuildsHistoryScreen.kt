@@ -36,11 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.BuildRecord
 import com.example.data.ExportTarget
 import com.example.data.WebAppProject
@@ -48,6 +46,7 @@ import com.example.ui.UiState
 import com.example.ui.components.GroupedSettingsCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.formatFileSize
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CodeBg
 import com.example.ui.theme.CodeText
 import com.example.ui.theme.EmeraldReady
@@ -68,6 +67,7 @@ fun BuildsHistoryScreen(
     onDeleteBuild: (BuildRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
     Box(
@@ -87,14 +87,14 @@ fun BuildsHistoryScreen(
             item(key = "history_title") {
                 Column {
                     Text(
-                        text = "APK Builds",
+                        text = s.apkBuilds,
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = MatteBlack
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Your signed Android .apk exports synced to your account",
+                        text = s.apkBuildsSubtitle,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MutedGrayText
                     )
@@ -103,11 +103,11 @@ fun BuildsHistoryScreen(
 
             item(key = "compile_guide") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "APK Signing & Install")
+                    SectionHeader(title = s.apkSigningInstall)
                     GroupedSettingsCard {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Every generated .apk embeds your website icon, custom package ID, and WebView settings. Files are 4-byte aligned and signed with APK Signature Scheme v1 & v2 for direct installation on Android 7.0+.",
+                                text = s.apkSigningGuide,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedGrayText
                             )
@@ -163,14 +163,14 @@ fun BuildsHistoryScreen(
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = stringResource(R.string.empty_builds_title),
+                                        text = s.noBuildsTitle,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MatteBlack
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = stringResource(R.string.empty_builds_subtitle),
+                                        text = s.noBuildsSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MutedGrayText
                                     )
@@ -179,7 +179,7 @@ fun BuildsHistoryScreen(
                         }
                     } else {
                         item(key = "builds_header") {
-                            SectionHeader(title = "Export Log (${builds.size})")
+                            SectionHeader(title = s.exportLogCount(builds.size))
                         }
                         items(builds, key = { it.id }) { record ->
                             val matchingProject = projects.firstOrNull { it.id == record.projectId }

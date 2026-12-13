@@ -73,6 +73,7 @@ import com.example.data.UserAgentMode
 import com.example.data.WebAppProject
 import com.example.ui.components.AppIconBadge
 import com.example.ui.components.parseHexColor
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 
@@ -83,6 +84,7 @@ fun LivePreviewPane(
     iconVersion: Int,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     val targetUrl = remember(project.websiteUrl) {
         ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
     }
@@ -174,7 +176,7 @@ fun LivePreviewPane(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Splash", style = MaterialTheme.typography.labelMedium)
+                    Text(s.splash, style = MaterialTheme.typography.labelMedium)
                 }
                 FilledTonalButton(
                     onClick = {
@@ -186,7 +188,7 @@ fun LivePreviewPane(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Reload", style = MaterialTheme.typography.labelMedium)
+                    Text(s.reload, style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -319,7 +321,7 @@ fun LivePreviewPane(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "Page Failed to Load",
+                                        text = s.pageFailedToLoad,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = Color.White
                                     )
@@ -334,7 +336,7 @@ fun LivePreviewPane(
                                         loadError = null
                                         webViewRef?.loadUrl(targetUrl)
                                     }) {
-                                        Text("Retry")
+                                        Text(s.retry)
                                     }
                                 }
                             }
@@ -438,7 +440,7 @@ fun LivePreviewPane(
                                             .padding(horizontal = 8.dp)
                                     ) {
                                         Text(
-                                            text = popupTitle.ifBlank { popupHost.ifBlank { "External Page" } },
+                                            text = popupTitle.ifBlank { popupHost.ifBlank { s.externalPage } },
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color(0xFF141413),
