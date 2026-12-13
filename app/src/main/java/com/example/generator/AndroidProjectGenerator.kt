@@ -574,6 +574,11 @@ object AndroidProjectGenerator {
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
+                    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+                        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                        mainColumn.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom)
+                        insets
+                    }
 
                     progressBar = ProgressBar(
                         this,
