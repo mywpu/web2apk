@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,27 +21,37 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,7 +90,9 @@ import com.example.ui.theme.MatteBlack
 import com.example.ui.theme.MutedGrayText
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SoftBorderGray
+import com.example.ui.theme.SoftPillGray
 import com.example.ui.theme.Web2ApkTheme
+import com.example.update.UpdateChecker
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,6 +148,17 @@ private fun Web2ApkStudioShell() {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val iconVersion by viewModel.iconVersion.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val updateStatusLabel by viewModel.updateStatusLabel.collectAsStateWithLifecycle()
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            viewModel.showMessage("Could not open browser for update link")
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
@@ -273,9 +298,9 @@ private fun Web2ApkStudioShell() {
             shape = RoundedCornerShape(24.dp),
             title = { Text("Web2APK Studio", fontWeight = FontWeight.Bold, color = MatteBlack) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "On-Device Local Workspace",
+                        text = "Version v${BuildConfig.VERSION_NAME} • On-Device Local Workspace",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MatteBlack
@@ -290,6 +315,55 @@ private fun Web2ApkStudioShell() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedGrayText
                     )
+                    HorizontalDivider(color = SoftBorderGray)
+                    if (!updateStatusLabel.isNullOrBlank()) {
+                        Text(
+                            text = updateStatusLabel.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.checkForAppUpdates(manual = true) },
+                            enabled = !isCheckingUpdate,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MatteBlack,
+                                contentColor = PureWhite
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("check_updates_button")
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = PureWhite
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Check Update", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { openExternalUrl(UpdateChecker.RELEASES_PAGE_URL) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("open_releases_page_button")
+                        ) {
+                            Text("Releases", color = MatteBlack)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -298,6 +372,99 @@ private fun Web2ApkStudioShell() {
                     modifier = Modifier.testTag("close_workspace_dialog_button")
                 ) {
                     Text("Done", color = MatteBlack, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    val pendingUpdate = availableUpdate
+    if (pendingUpdate != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissUpdateDialog() },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "New Update Available",
+                        fontWeight = FontWeight.Bold,
+                        color = MatteBlack
+                    )
+                    Surface(
+                        color = SoftPillGray,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}  →  ${pendingUpdate.tagName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pendingUpdate.title.isNotBlank() && pendingUpdate.title != pendingUpdate.tagName) {
+                        Text(
+                            text = pendingUpdate.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MatteBlack
+                        )
+                    }
+                    if (pendingUpdate.releaseNotes.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = pendingUpdate.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedGrayText
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "A new version of Web2APK is ready on GitHub Releases.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedGrayText
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetUrl = pendingUpdate.apkDownloadUrl ?: pendingUpdate.releasePageUrl
+                        viewModel.dismissUpdateDialog()
+                        openExternalUrl(targetUrl)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MatteBlack,
+                        contentColor = PureWhite
+                    ),
+                    modifier = Modifier.testTag("download_update_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Download Update")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.dismissUpdateDialog() },
+                    modifier = Modifier.testTag("dismiss_update_button")
+                ) {
+                    Text("Later", color = MutedGrayText)
                 }
             }
         )

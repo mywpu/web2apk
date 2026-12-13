@@ -12,7 +12,11 @@ import com.example.data.StarterBlueprint
 import com.example.data.Web2ApkRepository
 import com.example.data.WebAppProject
 import com.example.generator.WebsiteIconFetcher
+import com.example.BuildConfig
 import com.example.ui.components.ProjectIconStorage
+import com.example.update.ReleaseInfo
+import com.example.update.UpdateCheckResult
+import com.example.update.UpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -108,7 +112,54 @@ class Web2ApkViewModel(
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages = _snackbarMessages.asSharedFlow()
 
+    private val _availableUpdate = MutableStateFlow<ReleaseInfo?>(null)
+    val availableUpdate: StateFlow<ReleaseInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateStatusLabel = MutableStateFlow<String?>(null)
+    val updateStatusLabel: StateFlow<String?> = _updateStatusLabel.asStateFlow()
+
     private var iconFetchJob: Job? = null
+
+    init {
+        checkForAppUpdates(manual = false)
+    }
+
+    fun checkForAppUpdates(manual: Boolean) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            if (manual) {
+                _updateStatusLabel.value = "Checking GitHub Releases..."
+            }
+            when (val result = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _availableUpdate.value = result.release
+                    _updateStatusLabel.value = "Update available: ${result.release.tagName}"
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _availableUpdate.value = null
+                    _updateStatusLabel.value = "Up to date (${result.latestTag})"
+                    if (manual) {
+                        _snackbarMessages.tryEmit("Already on the latest version (${result.latestTag})")
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateStatusLabel.value = if (manual) result.message else null
+                    if (manual) {
+                        _snackbarMessages.tryEmit("Update check failed: ${result.message}")
+                    }
+                }
+            }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _availableUpdate.value = null
+    }
 
     private fun newDefaultProject(): WebAppProject = WebAppProject(
         userId = currentUserId,
