@@ -62,6 +62,10 @@ Download `Web2APK.apk` from the **Releases** page (or the root `Web2APK.apk` art
 
 The generated debug APK will be located at `app/build/outputs/apk/debug/app-debug.apk`.
 
+### License
+
+This project is licensed under the [MIT License](LICENSE).
+
 ---
 
 ## 繁體中文
@@ -103,3 +107,7 @@ The generated debug APK will be located at `app/build/outputs/apk/debug/app-debu
 ```
 
 編譯完成後的 APK 位於 `app/build/outputs/apk/debug/app-debug.apk`。
+
+### 授權條款
+
+本專案採用 [MIT License](LICENSE) 開源授權。
