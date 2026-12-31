@@ -33,7 +33,11 @@ class ApkBuilderTest {
             permCamera = true,
             permLocation = true,
             permMicrophone = true,
-            permFileUpload = true
+            permFileUpload = true,
+            bgPushEnabled = true,
+            bgPushEndpointUrl = "https://example.com/api/messages.json",
+            bgPushAuthHeader = "Bearer test-token",
+            bgPushIntervalMinutes = 30L
         )
 
         val (entryCount, apkBytes) = ApkBuilder.buildSignedApkBytes(
@@ -83,8 +87,10 @@ class ApkBuilderTest {
         assertTrue("ACCESS_FINE_LOCATION permission missing:\n$badgingOut", badgingOut.contains("android.permission.ACCESS_FINE_LOCATION"))
         assertTrue("ACCESS_COARSE_LOCATION permission missing:\n$badgingOut", badgingOut.contains("android.permission.ACCESS_COARSE_LOCATION"))
         assertTrue("POST_NOTIFICATIONS permission missing:\n$badgingOut", badgingOut.contains("android.permission.POST_NOTIFICATIONS"))
+        assertTrue("RECEIVE_BOOT_COMPLETED permission missing:\n$badgingOut", badgingOut.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
+        assertTrue("WAKE_LOCK permission missing:\n$badgingOut", badgingOut.contains("android.permission.WAKE_LOCK"))
 
-        // 3. Verify webapp_config.json inside the built APK carries runtime permission flags
+        // 3. Verify webapp_config.json inside the built APK carries runtime permission & background push flags
         ZipFile(outApk).use { zip ->
             val configEntry = zip.getEntry("assets/webapp_config.json")
             assertTrue("assets/webapp_config.json must exist in APK", configEntry != null)
@@ -93,6 +99,9 @@ class ApkBuilderTest {
             assertTrue("permLocation flag missing: $configJson", configJson.contains("\"permLocation\":true"))
             assertTrue("permMicrophone flag missing: $configJson", configJson.contains("\"permMicrophone\":true"))
             assertTrue("permFileUpload flag missing: $configJson", configJson.contains("\"permFileUpload\":true"))
+            assertTrue("bgPushEnabled flag missing: $configJson", configJson.contains("\"bgPushEnabled\":true"))
+            assertTrue("bgPushEndpointUrl missing: $configJson", configJson.contains("\"bgPushEndpointUrl\":\"https://example.com/api/messages.json\""))
+            assertTrue("bgPushIntervalMinutes missing: $configJson", configJson.contains("\"bgPushIntervalMinutes\":30"))
         }
     }
 }

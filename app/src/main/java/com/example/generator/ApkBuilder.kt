@@ -189,8 +189,13 @@ object ApkBuilder {
         return map
     }
 
-    private fun buildConfigJson(project: WebAppProject): String {
+    internal fun buildConfigJson(project: WebAppProject): String {
         val safeUrl = ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
+        val safePushUrl = if (project.bgPushEndpointUrl.isBlank()) {
+            ""
+        } else {
+            ProjectValidator.normalizeUrl(project.bgPushEndpointUrl)
+        }
         val tabsArray = project.bottomNavEntries.take(4).joinToString(",") { "\"${escapeJson(it)}\"" }
         return buildString {
             append('{')
@@ -215,6 +220,10 @@ object ApkBuilder {
             append("\"permCamera\":${project.permCamera},")
             append("\"permLocation\":${project.permLocation},")
             append("\"permMicrophone\":${project.permMicrophone},")
+            append("\"bgPushEnabled\":${project.bgPushEnabled},")
+            append("\"bgPushEndpointUrl\":\"${escapeJson(safePushUrl)}\",")
+            append("\"bgPushAuthHeader\":\"${escapeJson(project.bgPushAuthHeader.trim())}\",")
+            append("\"bgPushIntervalMinutes\":${project.bgPushIntervalMinutes.coerceIn(15L, 720L)},")
             append("\"customCss\":\"${escapeJson(project.customCss)}\",")
             append("\"customJs\":\"${escapeJson(project.customJs)}\"")
             append('}')

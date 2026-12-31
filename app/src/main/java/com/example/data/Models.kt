@@ -85,7 +85,9 @@ enum class IconGlyph(val wire: String, val label: String) {
 
 enum class ExportTarget(val wire: String, val label: String) {
     SAVED_ZIP("SAVED_ZIP", "Saved APK"),
-    SHARED_ZIP("SHARED_ZIP", "Shared APK");
+    SHARED_ZIP("SHARED_ZIP", "Shared APK"),
+    SAVED_AAB("SAVED_AAB", "Saved AAB"),
+    SHARED_AAB("SHARED_AAB", "Shared AAB");
 
     companion object {
         fun fromWire(raw: String): ExportTarget =
@@ -143,6 +145,10 @@ data class WebAppProject(
     val permLocation: Boolean = false,
     val permMicrophone: Boolean = false,
     val permFileUpload: Boolean = true,
+    val bgPushEnabled: Boolean = false,
+    val bgPushEndpointUrl: String = "",
+    val bgPushAuthHeader: String = "",
+    val bgPushIntervalMinutes: Long = 15L,
     val customCss: String = "",
     val customJs: String = "",
     val buildCount: Long = 0L,

@@ -154,7 +154,31 @@ data class AppStrings(
     val newUpdateAvailable: String,
     val updateReadyFallback: String,
     val downloadUpdate: String,
-    val later: String
+    val later: String,
+
+    // Google Play AAB Export
+    val googlePlayAab: String,
+    val aabSpecSubtitle: String,
+    val saveAab: String,
+    val shareAab: String,
+
+    // Background Web Messages & Message Sender
+    val bgWebMessages: String,
+    val bgWebMessagesSubtitle: String,
+    val bgPushToggleTitle: String,
+    val bgPushToggleSubtitle: String,
+    val messageEndpointUrl: String,
+    val messageAuthHeader: String,
+    val pollInterval: String,
+    val openMessageSender: String,
+    val sendWebMessageTitle: String,
+    val messageTitleLabel: String,
+    val messageBodyLabel: String,
+    val messageUrlLabel: String,
+    val sendMessageNow: String,
+    val testFetchEndpoint: String,
+    val copyApiExample: String,
+    val bgPushKeepAliveHint: String
 ) {
     fun destinationLabel(dest: StudioDestination): String = when (dest) {
         StudioDestination.PROJECTS -> navProjects

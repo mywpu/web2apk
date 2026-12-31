@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 private const val NAV_DELIMITER = "\u001F"
@@ -47,6 +49,10 @@ data class ProjectEntity(
     val permLocation: Boolean,
     val permMicrophone: Boolean,
     val permFileUpload: Boolean,
+    val bgPushEnabled: Boolean = false,
+    val bgPushEndpointUrl: String = "",
+    val bgPushAuthHeader: String = "",
+    val bgPushIntervalMinutes: Long = 15L,
     val customCss: String,
     val customJs: String,
     val buildCount: Long,
@@ -89,6 +95,10 @@ data class ProjectEntity(
         permLocation = permLocation,
         permMicrophone = permMicrophone,
         permFileUpload = permFileUpload,
+        bgPushEnabled = bgPushEnabled,
+        bgPushEndpointUrl = bgPushEndpointUrl,
+        bgPushAuthHeader = bgPushAuthHeader,
+        bgPushIntervalMinutes = bgPushIntervalMinutes,
         customCss = customCss,
         customJs = customJs,
         buildCount = buildCount,
@@ -136,6 +146,10 @@ data class ProjectEntity(
             permLocation = project.permLocation,
             permMicrophone = project.permMicrophone,
             permFileUpload = project.permFileUpload,
+            bgPushEnabled = project.bgPushEnabled,
+            bgPushEndpointUrl = project.bgPushEndpointUrl.trim().take(500),
+            bgPushAuthHeader = project.bgPushAuthHeader.trim().take(300),
+            bgPushIntervalMinutes = project.bgPushIntervalMinutes.coerceIn(15L, 720L),
             customCss = project.customCss,
             customJs = project.customJs,
             buildCount = project.buildCount,
@@ -207,7 +221,7 @@ interface Web2ApkDao {
 
 @Database(
     entities = [ProjectEntity::class, BuildRecordEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class Web2ApkDatabase : RoomDatabase() {
@@ -217,6 +231,15 @@ abstract class Web2ApkDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: Web2ApkDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN bgPushEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN bgPushEndpointUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE projects ADD COLUMN bgPushAuthHeader TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE projects ADD COLUMN bgPushIntervalMinutes INTEGER NOT NULL DEFAULT 15")
+            }
+        }
+
         fun getInstance(context: Context): Web2ApkDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -224,6 +247,7 @@ abstract class Web2ApkDatabase : RoomDatabase() {
                     Web2ApkDatabase::class.java,
                     "web2apk_local.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

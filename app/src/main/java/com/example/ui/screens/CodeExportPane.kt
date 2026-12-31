@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.ExportTarget
 import com.example.data.WebAppProject
+import com.example.generator.AabBuilder
 import com.example.generator.AndroidProjectGenerator
 import com.example.generator.ApkBuilder
 import com.example.ui.components.AppIconBadge
@@ -90,6 +92,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+private const val AAB_MIME_TYPE = "application/octet-stream"
 
 @Composable
 fun CodeExportPane(
@@ -119,7 +122,9 @@ fun CodeExportPane(
 
     var selectedFileIndex by remember { mutableIntStateOf(7.coerceAtMost(generatedFiles.lastIndex)) }
     var isBuildingApk by remember { mutableStateOf(false) }
+    var isBuildingAab by remember { mutableStateOf(false) }
     var pendingSaveProject by remember { mutableStateOf<WebAppProject?>(null) }
+    var pendingSaveAabProject by remember { mutableStateOf<WebAppProject?>(null) }
 
     val saveApkLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(APK_MIME_TYPE)
@@ -141,6 +146,30 @@ fun CodeExportPane(
                 onBuildRecorded(savedProj, artifactName, ExportTarget.SAVED_ZIP, entryCount, bytes)
             }.onFailure { err ->
                 onShowMessage(err.localizedMessage ?: "Failed to build signed APK.")
+            }
+        }
+    }
+
+    val saveAabLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(AAB_MIME_TYPE)
+    ) { uri ->
+        val savedProj = pendingSaveAabProject ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBuildingAab = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        AabBuilder.buildSignedAab(context, savedProj, out)
+                    } ?: error("Could not open destination file for writing.")
+                }
+            }
+            isBuildingAab = false
+            result.onSuccess { (entryCount, bytes) ->
+                val artifactName = AabBuilder.aabFileName(savedProj)
+                onBuildRecorded(savedProj, artifactName, ExportTarget.SAVED_AAB, entryCount, bytes)
+            }.onFailure { err ->
+                onShowMessage(err.localizedMessage ?: "Failed to build signed AAB.")
             }
         }
     }
@@ -321,6 +350,151 @@ fun CodeExportPane(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Google Play Android App Bundle (.aab) Card
+        item(key = "aab_build_actions") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = s.googlePlayAab)
+                GroupedSettingsCard {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = SoftPillGray,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Inventory2,
+                                        contentDescription = "Android App Bundle",
+                                        tint = MatteBlack,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = AabBuilder.aabFileName(project),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MatteBlack
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = s.aabSpecSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MutedGrayText
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onEnsureSavedThen { saved ->
+                                        pendingSaveAabProject = saved
+                                        saveAabLauncher.launch(AabBuilder.aabFileName(saved))
+                                    }
+                                },
+                                enabled = !isBuildingAab && !isBuildingApk && !hasBlockingErrors,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("save_aab_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MatteBlack,
+                                    contentColor = PureWhite
+                                )
+                            ) {
+                                if (isBuildingAab) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = PureWhite,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(s.saveAab, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    onEnsureSavedThen { saved ->
+                                        scope.launch {
+                                            isBuildingAab = true
+                                            val shareResult = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                                    val fileName = AabBuilder.aabFileName(saved)
+                                                    val outFile = File(exportDir, fileName)
+                                                    val (count, size) = FileOutputStream(outFile).use { fos ->
+                                                        AabBuilder.buildSignedAab(context, saved, fos)
+                                                    }
+                                                    Triple(outFile, count, size)
+                                                }
+                                            }
+                                            isBuildingAab = false
+                                            shareResult.onSuccess { (file, count, size) ->
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    file
+                                                )
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = AAB_MIME_TYPE
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    putExtra(Intent.EXTRA_SUBJECT, "${saved.appName} Android App Bundle (.aab)")
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(
+                                                    Intent.createChooser(shareIntent, "Share Signed AAB")
+                                                )
+                                                onBuildRecorded(
+                                                    saved,
+                                                    file.name,
+                                                    ExportTarget.SHARED_AAB,
+                                                    count,
+                                                    size
+                                                )
+                                            }.onFailure { err ->
+                                                onShowMessage(err.localizedMessage ?: "Unable to share signed AAB.")
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isBuildingAab && !isBuildingApk && !hasBlockingErrors,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("share_aab_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, SoftBorderGray)
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = MatteBlack, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(s.shareAab, color = MatteBlack, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }

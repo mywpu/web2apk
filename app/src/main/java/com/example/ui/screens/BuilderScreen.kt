@@ -223,7 +223,8 @@ fun BuilderScreen(
                     )
                     BuilderTab.ENGINE -> EngineTabContent(
                         project = project,
-                        onUpdateDraft = onUpdateDraft
+                        onUpdateDraft = onUpdateDraft,
+                        onShowMessage = onShowMessage
                     )
                     BuilderTab.PREVIEW -> LivePreviewPane(
                         project = project,
@@ -559,7 +560,7 @@ private fun CompactBuilderHeader(
 }
 
 @Composable
-private fun PillOptionChip(
+internal fun PillOptionChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1171,6 +1172,7 @@ private fun DesignTabContent(
 private fun EngineTabContent(
     project: WebAppProject,
     onUpdateDraft: ((WebAppProject) -> WebAppProject) -> Unit,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalAppStrings.current
@@ -1320,6 +1322,14 @@ private fun EngineTabContent(
                     )
                 }
             }
+        }
+
+        item(key = "bg_web_messages") {
+            WebPushSettingsSection(
+                project = project,
+                onUpdateDraft = onUpdateDraft,
+                onShowMessage = onShowMessage
+            )
         }
 
         item(key = "script_injection") {

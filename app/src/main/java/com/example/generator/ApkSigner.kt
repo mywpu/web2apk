@@ -75,7 +75,8 @@ object ApkSigner {
      */
     fun generateV1SignatureEntries(
         entries: List<Pair<String, ByteArray>>,
-        identity: SigningIdentity
+        identity: SigningIdentity,
+        includeApkSignedHeader: Boolean = true
     ): List<Pair<String, ByteArray>> {
         val sha256 = MessageDigest.getInstance("SHA-256")
         val manifestSb = StringBuilder()
@@ -95,10 +96,15 @@ object ApkSigner {
 
         val manifestBytes = manifestSb.toString().toByteArray(Charsets.UTF_8)
         val manifestFullDigestB64 = base64Encode(sha256.digest(manifestBytes))
-        val sfHeader = "Signature-Version: 1.0\r\n" +
-            "Created-By: Web2APK\r\n" +
-            "SHA-256-Digest-Manifest: $manifestFullDigestB64\r\n" +
-            "X-Android-APK-Signed: 2\r\n\r\n"
+        val sfHeader = buildString {
+            append("Signature-Version: 1.0\r\n")
+            append("Created-By: Web2APK\r\n")
+            append("SHA-256-Digest-Manifest: $manifestFullDigestB64\r\n")
+            if (includeApkSignedHeader) {
+                append("X-Android-APK-Signed: 2\r\n")
+            }
+            append("\r\n")
+        }
         val sfBytes = (sfHeader + sfSections.toString()).toByteArray(Charsets.UTF_8)
 
         val rsaSigBlock = buildPkcs7SignedData(sfBytes, identity)

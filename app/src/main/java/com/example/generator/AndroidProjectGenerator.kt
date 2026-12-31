@@ -365,6 +365,11 @@ object AndroidProjectGenerator {
                 add("""    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />""")
             }
             if (project.permMicrophone) add("""    <uses-permission android:name="android.permission.RECORD_AUDIO" />""")
+            if (project.bgPushEnabled) {
+                add("""    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />""")
+                add("""    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />""")
+                add("""    <uses-permission android:name="android.permission.WAKE_LOCK" />""")
+            }
         }.joinToString("\n")
         val permsSection = if (extraPerms.isNotEmpty()) "\n$extraPerms" else ""
 
@@ -919,8 +924,9 @@ object AndroidProjectGenerator {
         - **Target URL:** `$safeUrl`
         - **Version:** `${project.versionName}` (`versionCode = ${project.versionCode}`)
         - **Min SDK / Target SDK:** `24 / 35`
+        - **Background Web Messages:** `${if (project.bgPushEnabled) "Enabled (${project.bgPushIntervalMinutes} min poll via persistent JobScheduler + Boot Receiver)" else "Disabled"}`
 
-        ## Build Your APK in 2 Steps
+        ## Build Your APK / AAB in 2 Steps
 
         1. Extract this ZIP archive and open the folder in **Android Studio** (or run from CLI).
         2. Run the Gradle build task:
