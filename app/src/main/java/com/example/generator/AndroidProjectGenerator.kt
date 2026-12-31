@@ -2,7 +2,9 @@ package com.example.generator
 
 import com.example.data.AppOrientation
 import com.example.data.BottomNavItem
+import com.example.data.DomainRoutingHelper
 import com.example.data.ExternalLinkMode
+import com.example.data.GroupedSite
 import com.example.data.IconGlyph
 import com.example.data.ProjectValidator
 import com.example.data.StatusBarStyle
@@ -421,6 +423,8 @@ object AndroidProjectGenerator {
         val navArrayCode = navItems.joinToString(",\n            ") {
             """"${escapeKotlinString(it.label)}" to "${escapeKotlinString(it.path)}""""
         }
+        val allowedHostsCode = DomainRoutingHelper.collectAllowedRootHosts(project)
+            .joinToString(", ") { """"${escapeKotlinString(it)}"""" }
 
         return """
             package $pkg
@@ -476,6 +480,7 @@ object AndroidProjectGenerator {
 
                 private val baseUrl = "${escapeKotlinString(safeUrl)}"
                 private val baseHost: String = Uri.parse(baseUrl).host.orEmpty()
+                private val allowedRootHosts: Set<String> = setOf($allowedHostsCode)
                 private val customCss = "$safeCss"
                 private val customJs = "$safeJs"
                 private val navTabs: List<Pair<String, String>> = listOf(
@@ -621,9 +626,10 @@ object AndroidProjectGenerator {
                                 val targetUri = request?.url ?: return false
                                 if (!request.isForMainFrame) return false
                                 val host = targetUri.host.orEmpty().lowercase().removePrefix("www.")
-                                val appRoot = baseHost.lowercase().removePrefix("www.")
-                                val isExternal = host.isNotEmpty() && appRoot.isNotEmpty() &&
-                                    host != appRoot && !host.endsWith(".${'$'}appRoot")
+                                val isInScope = host.isNotEmpty() && allowedRootHosts.any { root ->
+                                    host == root || host.endsWith(".${'$'}root")
+                                }
+                                val isExternal = host.isNotEmpty() && allowedRootHosts.isNotEmpty() && !isInScope
 
                                 if (!isExternal) return false
 
@@ -924,6 +930,8 @@ object AndroidProjectGenerator {
         - **Target URL:** `$safeUrl`
         - **Version:** `${project.versionName}` (`versionCode = ${project.versionCode}`)
         - **Min SDK / Target SDK:** `24 / 35`
+        - **Grouped Sites:** `${if (project.groupedSitesEnabled) "${project.groupedSites.size} bundled sites" else "Single-site mode"}`
+        - **Allowed In-App Domains:** `${DomainRoutingHelper.collectAllowedRootHosts(project).joinToString(", ")}`
         - **Background Web Messages:** `${if (project.bgPushEnabled) "Enabled (${project.bgPushIntervalMinutes} min poll via persistent JobScheduler + Boot Receiver)" else "Disabled"}`
 
         ## Build Your APK / AAB in 2 Steps

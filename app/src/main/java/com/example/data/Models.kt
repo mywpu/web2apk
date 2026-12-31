@@ -112,6 +112,108 @@ data class BottomNavItem(
     }
 }
 
+data class GroupedSite(
+    val label: String,
+    val url: String,
+    val iconKey: String = ""
+) {
+    fun effectiveIconKey(fallbackIndex: Int = 0): String {
+        val cleaned = iconKey.trim().replace(Regex("[^a-zA-Z0-9_-]"), "")
+        if (cleaned.isNotEmpty()) return cleaned
+        val host = DomainRoutingHelper.normalizeHost(url).replace(Regex("[^a-z0-9]"), "_")
+        return if (host.isNotEmpty()) "site_${host.take(36)}" else "site_$fallbackIndex"
+    }
+
+    fun toWire(): String {
+        val safeLabel = label.replace("|", "").trim()
+        val safeUrl = ProjectValidator.normalizeUrl(url.replace("|", "").trim())
+        val safeKey = effectiveIconKey()
+        return "$safeLabel|$safeUrl|$safeKey"
+    }
+
+    companion object {
+        fun inferLabelFromUrl(rawUrl: String): String {
+            val host = DomainRoutingHelper.normalizeHost(rawUrl)
+            if (host.isEmpty()) return "Site"
+            val primary = host.substringBefore('.').replace(Regex("[^a-zA-Z0-9]"), " ").trim()
+            return primary.replaceFirstChar { it.uppercase() }.ifEmpty { host }.take(24)
+        }
+
+        fun fromWire(raw: String, fallbackIndex: Int = 0): GroupedSite {
+            val parts = raw.split('|')
+            return when {
+                parts.size >= 3 -> {
+                    val url = ProjectValidator.normalizeUrl(parts[1].trim())
+                    val lbl = parts[0].trim().ifEmpty { inferLabelFromUrl(url) }
+                    val key = parts[2].trim().ifEmpty { GroupedSite(lbl, url).effectiveIconKey(fallbackIndex) }
+                    GroupedSite(lbl, url, key)
+                }
+                parts.size == 2 -> {
+                    val url = ProjectValidator.normalizeUrl(parts[1].trim())
+                    val lbl = parts[0].trim().ifEmpty { inferLabelFromUrl(url) }
+                    GroupedSite(lbl, url, GroupedSite(lbl, url).effectiveIconKey(fallbackIndex))
+                }
+                else -> {
+                    val url = ProjectValidator.normalizeUrl(raw.trim())
+                    val lbl = inferLabelFromUrl(url)
+                    GroupedSite(lbl, url, GroupedSite(lbl, url).effectiveIconKey(fallbackIndex))
+                }
+            }
+        }
+    }
+}
+
+object DomainRoutingHelper {
+    fun normalizeHost(raw: String): String {
+        val trimmed = raw.trim().lowercase()
+        if (trimmed.isEmpty()) return ""
+        val withoutWildcard = trimmed.removePrefix("*.")
+        val candidate = if (withoutWildcard.startsWith("http://") || withoutWildcard.startsWith("https://")) {
+            runCatching { java.net.URI(withoutWildcard).host }.getOrNull().orEmpty()
+        } else {
+            withoutWildcard.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
+        }
+        return candidate.trim().lowercase().removePrefix("www.").trimEnd('.')
+    }
+
+    fun parseCustomAllowedDomains(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',', ';', '\n', ' ', '\t')
+            .map { normalizeHost(it) }
+            .filter { it.contains('.') && it.length >= 3 }
+            .distinct()
+    }
+
+    fun collectAllowedRootHosts(project: WebAppProject): Set<String> {
+        val hosts = LinkedHashSet<String>()
+        normalizeHost(ProjectValidator.normalizeUrl(project.websiteUrl)).takeIf { it.isNotEmpty() }?.let { hosts.add(it) }
+        if (project.groupedSitesEnabled) {
+            project.groupedSites.take(12).forEachIndexed { idx, wire ->
+                val site = GroupedSite.fromWire(wire, idx)
+                normalizeHost(site.url).takeIf { it.isNotEmpty() }?.let { hosts.add(it) }
+            }
+        }
+        if (project.showBottomNav) {
+            project.bottomNavEntries.take(4).forEach { wire ->
+                val tab = BottomNavItem.fromWire(wire)
+                if (tab.path.startsWith("http://", ignoreCase = true) || tab.path.startsWith("https://", ignoreCase = true)) {
+                    normalizeHost(tab.path).takeIf { it.isNotEmpty() }?.let { hosts.add(it) }
+                }
+            }
+        }
+        hosts.addAll(parseCustomAllowedDomains(project.allowedDomains))
+        return hosts
+    }
+
+    fun isInScopeHost(urlOrHost: String, allowedRoots: Set<String>): Boolean {
+        val host = normalizeHost(urlOrHost)
+        if (host.isEmpty() || allowedRoots.isEmpty()) return false
+        return allowedRoots.any { root ->
+            host == root || host.endsWith(".$root")
+        }
+    }
+}
+
 @Keep
 data class WebAppProject(
     val id: String = "",
@@ -149,6 +251,9 @@ data class WebAppProject(
     val bgPushEndpointUrl: String = "",
     val bgPushAuthHeader: String = "",
     val bgPushIntervalMinutes: Long = 15L,
+    val groupedSitesEnabled: Boolean = false,
+    val groupedSites: List<String> = emptyList(),
+    val allowedDomains: String = "",
     val customCss: String = "",
     val customJs: String = "",
     val buildCount: Long = 0L,
@@ -186,7 +291,9 @@ data class StarterBlueprint(
     val showBottomNav: Boolean,
     val fullscreenMode: Boolean,
     val pullToRefreshEnabled: Boolean,
-    val bottomNavEntries: List<String>
+    val bottomNavEntries: List<String>,
+    val groupedSitesEnabled: Boolean = false,
+    val groupedSites: List<String> = emptyList()
 )
 
 object StarterBlueprints {
@@ -250,6 +357,27 @@ object StarterBlueprints {
             fullscreenMode = true,
             pullToRefreshEnabled = false,
             bottomNavEntries = listOf("Home|/")
+        ),
+        StarterBlueprint(
+            id = "grouped",
+            title = "Site Bundle",
+            subtitle = "Group multiple category sites with icon hub & multi-domain routing",
+            defaultAppName = "Category Hub",
+            defaultUrl = "https://developer.android.com",
+            primaryColorHex = "#4F46E5",
+            iconBgHex = "#4F46E5",
+            iconGlyph = IconGlyph.LAYERS,
+            showTopBar = false,
+            showBottomNav = false,
+            fullscreenMode = true,
+            pullToRefreshEnabled = true,
+            bottomNavEntries = listOf("Home|/"),
+            groupedSitesEnabled = true,
+            groupedSites = listOf(
+                "Android Docs|https://developer.android.com|site_developer_android_com",
+                "Kotlin Docs|https://kotlinlang.org/docs/home.html|site_kotlinlang_org",
+                "Material 3|https://m3.material.io|site_m3_material_io"
+            )
         )
     )
 }
@@ -326,6 +454,12 @@ object ProjectValidator {
         }
         if (project.bottomNavEntries.size > 4) {
             errors.add("Bottom navigation supports up to 4 tabs.")
+        }
+        if (project.groupedSites.size > 12) {
+            errors.add("Grouped site bundle supports up to 12 websites.")
+        }
+        if (project.allowedDomains.length > 1000) {
+            errors.add("Allowed domains list must be 1000 characters or fewer.")
         }
         if (project.customCss.length > 4000) {
             errors.add("Custom CSS must be 4000 characters or fewer.")

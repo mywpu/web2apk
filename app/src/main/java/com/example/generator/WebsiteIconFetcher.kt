@@ -40,10 +40,64 @@ object WebsiteIconFetcher {
         rawUrl: String,
         projectKey: String
     ): WebsiteIconResult = withContext(Dispatchers.IO) {
+        val (bitmap, meta) = fetchBestIconBitmap(rawUrl)
+        val chosen = bitmap ?: return@withContext meta
+
+        val normalizedIcon = normalizeToSquareAppIcon(chosen, 512)
+        val origW = chosen.width
+        val origH = chosen.height
+        if (normalizedIcon !== chosen) chosen.recycle()
+
+        val saved = ProjectIconStorage.saveBitmapIcon(context, projectKey, normalizedIcon)
+        normalizedIcon.recycle()
+
+        if (saved) {
+            WebsiteIconResult(
+                success = true,
+                sourceUrl = meta.sourceUrl,
+                width = origW,
+                height = origH
+            )
+        } else {
+            WebsiteIconResult(false, error = "Failed to save fetched icon")
+        }
+    }
+
+    suspend fun fetchAndSaveSiteIcon(
+        context: Context,
+        rawUrl: String,
+        projectKey: String,
+        siteKey: String,
+        targetSizePx: Int = 128
+    ): WebsiteIconResult = withContext(Dispatchers.IO) {
+        val (bitmap, meta) = fetchBestIconBitmap(rawUrl)
+        val chosen = bitmap ?: return@withContext meta
+
+        val normalizedIcon = normalizeToSquareAppIcon(chosen, targetSizePx)
+        val origW = chosen.width
+        val origH = chosen.height
+        if (normalizedIcon !== chosen) chosen.recycle()
+
+        val saved = ProjectIconStorage.saveSiteBitmapIcon(context, projectKey, siteKey, normalizedIcon)
+        normalizedIcon.recycle()
+
+        if (saved) {
+            WebsiteIconResult(
+                success = true,
+                sourceUrl = meta.sourceUrl,
+                width = origW,
+                height = origH
+            )
+        } else {
+            WebsiteIconResult(false, error = "Failed to save fetched site icon")
+        }
+    }
+
+    private fun fetchBestIconBitmap(rawUrl: String): Pair<Bitmap?, WebsiteIconResult> {
         val normalized = ProjectValidator.normalizeUrl(rawUrl)
         val uri = runCatching { URI(normalized) }.getOrNull()
         val host = uri?.host?.takeIf { it.isNotBlank() }
-            ?: return@withContext WebsiteIconResult(false, error = "Invalid website URL")
+            ?: return null to WebsiteIconResult(false, error = "Invalid website URL")
         val scheme = uri.scheme?.takeIf { it == "http" || it == "https" } ?: "https"
         val origin = "$scheme://$host"
 
@@ -77,14 +131,12 @@ object WebsiteIconFetcher {
                 bitmap.recycle()
                 continue
             }
-            // Prefer first crisp high-resolution icon (>= 64px)
             if (bitmap.width >= 64 && bitmap.height >= 64) {
                 bestBitmap?.recycle()
                 bestBitmap = bitmap
                 bestSource = candidate
                 break
             }
-            // Otherwise remember the largest fallback so far
             if (bestBitmap == null || (bitmap.width * bitmap.height) > (bestBitmap.width * bestBitmap.height)) {
                 bestBitmap?.recycle()
                 bestBitmap = bitmap
@@ -94,29 +146,16 @@ object WebsiteIconFetcher {
             }
         }
 
-        val chosen = bestBitmap ?: return@withContext WebsiteIconResult(
+        val chosen = bestBitmap ?: return null to WebsiteIconResult(
             success = false,
             error = "Could not fetch an icon image from $host"
         )
-
-        val normalizedIcon = normalizeToSquareAppIcon(chosen, 512)
-        val origW = chosen.width
-        val origH = chosen.height
-        if (normalizedIcon !== chosen) chosen.recycle()
-
-        val saved = ProjectIconStorage.saveBitmapIcon(context, projectKey, normalizedIcon)
-        normalizedIcon.recycle()
-
-        if (saved) {
-            WebsiteIconResult(
-                success = true,
-                sourceUrl = bestSource,
-                width = origW,
-                height = origH
-            )
-        } else {
-            WebsiteIconResult(false, error = "Failed to save fetched icon")
-        }
+        return chosen to WebsiteIconResult(
+            success = true,
+            sourceUrl = bestSource,
+            width = chosen.width,
+            height = chosen.height
+        )
     }
 
     private fun extractIconUrlsFromHtml(html: String, baseUrl: String): List<String> {

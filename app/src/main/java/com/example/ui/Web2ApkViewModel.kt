@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BuildRecord
 import com.example.data.ExportTarget
+import com.example.data.GroupedSite
 import com.example.data.ProjectStatus
 import com.example.data.ProjectValidator
 import com.example.data.StarterBlueprint
@@ -99,6 +100,9 @@ class Web2ApkViewModel(
 
     private val _isFetchingIcon = MutableStateFlow(false)
     val isFetchingIcon: StateFlow<Boolean> = _isFetchingIcon.asStateFlow()
+
+    private val _isFetchingSiteIcons = MutableStateFlow(false)
+    val isFetchingSiteIcons: StateFlow<Boolean> = _isFetchingSiteIcons.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -212,6 +216,74 @@ class Web2ApkViewModel(
         }
     }
 
+    fun fetchGroupedSiteIcon(
+        context: Context,
+        siteUrl: String,
+        siteKey: String,
+        silent: Boolean = true
+    ) {
+        val projectKey = _draftProject.value.id.ifBlank { "draft_current" }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val result = WebsiteIconFetcher.fetchAndSaveSiteIcon(appContext, siteUrl, projectKey, siteKey)
+            if (result.success) {
+                _iconVersion.value = _iconVersion.value + 1
+                if (!silent) {
+                    _snackbarMessages.tryEmit("Site icon fetched (${result.width}x${result.height})")
+                }
+            } else if (!silent) {
+                _snackbarMessages.tryEmit(result.error ?: "Could not fetch site icon")
+            }
+        }
+    }
+
+    fun fetchAllGroupedSiteIcons(context: Context) {
+        val project = _draftProject.value
+        val sites = project.groupedSites.take(12).mapIndexed { idx, wire -> GroupedSite.fromWire(wire, idx) }
+        if (sites.isEmpty()) {
+            _snackbarMessages.tryEmit("Add grouped sites first")
+            return
+        }
+        val projectKey = project.id.ifBlank { "draft_current" }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _isFetchingSiteIcons.value = true
+            var okCount = 0
+            for ((idx, site) in sites.withIndex()) {
+                val res = WebsiteIconFetcher.fetchAndSaveSiteIcon(
+                    context = appContext,
+                    rawUrl = site.url,
+                    projectKey = projectKey,
+                    siteKey = site.effectiveIconKey(idx)
+                )
+                if (res.success) okCount++
+            }
+            _iconVersion.value = _iconVersion.value + 1
+            _isFetchingSiteIcons.value = false
+            _snackbarMessages.tryEmit("Fetched $okCount/${sites.size} site icons")
+        }
+    }
+
+    fun createBundleCollageLauncherIcon(context: Context) {
+        val project = _draftProject.value
+        val projectKey = project.id.ifBlank { "draft_current" }
+        val keys = project.groupedSites.take(4).mapIndexed { idx, wire ->
+            GroupedSite.fromWire(wire, idx).effectiveIconKey(idx)
+        }
+        val created = ProjectIconStorage.createBundleCollageIcon(
+            context = context.applicationContext,
+            projectKey = projectKey,
+            siteKeys = keys,
+            bgHex = project.iconBgHex
+        )
+        if (created) {
+            _iconVersion.value = _iconVersion.value + 1
+            _snackbarMessages.tryEmit("Created 2x2 bundle launcher icon")
+        } else {
+            _snackbarMessages.tryEmit("Fetch grouped site icons first")
+        }
+    }
+
     fun startNewProject(context: Context, initialUrl: String = "") {
         ProjectIconStorage.clearDraftIcon(context.applicationContext)
         _iconVersion.value = _iconVersion.value + 1
@@ -254,12 +326,17 @@ class Web2ApkViewModel(
             fullscreenMode = blueprint.fullscreenMode,
             pullToRefreshEnabled = blueprint.pullToRefreshEnabled,
             bottomNavEntries = blueprint.bottomNavEntries,
+            groupedSitesEnabled = blueprint.groupedSitesEnabled,
+            groupedSites = blueprint.groupedSites,
             status = ProjectStatus.DRAFT.wire
         )
         _hasUnsavedChanges.value = true
         _builderTab.value = BuilderTab.SETUP
         _currentDestination.value = StudioDestination.BUILDER
 
+        if (blueprint.groupedSitesEnabled && blueprint.groupedSites.isNotEmpty()) {
+            fetchAllGroupedSiteIcons(context)
+        }
         if (!blueprint.defaultUrl.contains("example.com", ignoreCase = true)) {
             fetchWebsiteIcon(context, blueprint.defaultUrl, silent = true)
         }

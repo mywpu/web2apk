@@ -146,6 +146,91 @@ object ProjectIconStorage {
         }.getOrDefault(false)
     }
 
+    fun siteIconsDir(context: Context, projectKey: String): File {
+        val safeProj = projectKey.ifBlank { "draft_current" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(File(context.filesDir, "project_icons/sites"), safeProj).apply { mkdirs() }
+    }
+
+    fun siteIconFile(context: Context, projectKey: String, siteKey: String): File {
+        val safeSite = siteKey.ifBlank { "site_0" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(siteIconsDir(context, projectKey), "$safeSite.png")
+    }
+
+    fun saveSiteBitmapIcon(context: Context, projectKey: String, siteKey: String, bitmap: Bitmap): Boolean {
+        return runCatching {
+            val target = siteIconFile(context, projectKey, siteKey)
+            FileOutputStream(target).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 92, out)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun loadSiteIconPngBytes(context: Context, projectKey: String, siteKey: String): ByteArray? {
+        val file = siteIconFile(context, projectKey, siteKey)
+        return if (file.exists() && file.length() > 0L) {
+            runCatching { file.readBytes() }.getOrNull()
+        } else {
+            null
+        }
+    }
+
+    fun createBundleCollageIcon(
+        context: Context,
+        projectKey: String,
+        siteKeys: List<String>,
+        bgHex: String
+    ): Boolean {
+        val bitmaps = siteKeys.take(4).mapNotNull { key ->
+            val f = siteIconFile(context, projectKey, key)
+            if (f.exists() && f.length() > 0L) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+        }
+        if (bitmaps.isEmpty()) return false
+        return try {
+            val size = 512
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val bgColor = runCatching { android.graphics.Color.parseColor(bgHex.trim()) }
+                .getOrDefault(android.graphics.Color.parseColor("#1B1B1B"))
+            canvas.drawColor(bgColor)
+
+            val pad = 42f
+            val gap = 24f
+            val tileSize = (size - pad * 2f - gap) / 2f
+            val corner = 44f
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val tileBgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(40, 255, 255, 255)
+            }
+
+            for (i in 0 until 4) {
+                val col = i % 2
+                val row = i / 2
+                val left = pad + col * (tileSize + gap)
+                val top = pad + row * (tileSize + gap)
+                val rect = android.graphics.RectF(left, top, left + tileSize, top + tileSize)
+                if (i < bitmaps.size) {
+                    val save = canvas.save()
+                    val path = android.graphics.Path().apply {
+                        addRoundRect(rect, corner, corner, android.graphics.Path.Direction.CW)
+                    }
+                    canvas.clipPath(path)
+                    canvas.drawBitmap(bitmaps[i], null, rect, paint)
+                    canvas.restoreToCount(save)
+                } else {
+                    canvas.drawRoundRect(rect, corner, corner, tileBgPaint)
+                }
+            }
+            val saved = saveBitmapIcon(context, projectKey, out)
+            out.recycle()
+            saved
+        } catch (_: Throwable) {
+            false
+        } finally {
+            bitmaps.forEach { it.recycle() }
+        }
+    }
+
     fun migrateDraftIcon(context: Context, newProjectId: String) {
         if (newProjectId.isBlank()) return
         val draftFile = iconFile(context, "draft_current")
@@ -156,10 +241,21 @@ object ProjectIconStorage {
                 draftFile.delete()
             }
         }
+        val draftSiteDir = siteIconsDir(context, "draft_current")
+        val targetSiteDir = siteIconsDir(context, newProjectId)
+        draftSiteDir.listFiles()?.forEach { src ->
+            if (src.isFile && src.length() > 0L) {
+                runCatching {
+                    src.copyTo(File(targetSiteDir, src.name), overwrite = true)
+                    src.delete()
+                }
+            }
+        }
     }
 
     fun clearDraftIcon(context: Context) {
         removeCustomIcon(context, "draft_current")
+        siteIconsDir(context, "draft_current").listFiles()?.forEach { it.delete() }
     }
 
     fun removeCustomIcon(context: Context, projectKey: String) {

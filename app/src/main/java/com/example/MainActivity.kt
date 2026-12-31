@@ -170,6 +170,7 @@ private fun Web2ApkStudioShell(
     val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val isFetchingIcon by viewModel.isFetchingIcon.collectAsStateWithLifecycle()
+    val isFetchingSiteIcons by viewModel.isFetchingSiteIcons.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val iconVersion by viewModel.iconVersion.collectAsStateWithLifecycle()
@@ -295,6 +296,7 @@ private fun Web2ApkStudioShell(
                             hasUnsavedChanges = hasUnsavedChanges,
                             isSaving = isSaving,
                             isFetchingIcon = isFetchingIcon,
+                            isFetchingSiteIcons = isFetchingSiteIcons,
                             iconVersion = iconVersion,
                             onSelectTab = viewModel::selectBuilderTab,
                             onUpdateDraft = viewModel::updateDraft,
@@ -302,6 +304,9 @@ private fun Web2ApkStudioShell(
                             onEnsureSavedThen = { action -> viewModel.ensureSavedThen(context, action) },
                             onBuildRecorded = viewModel::recordBuildExport,
                             onFetchWebsiteIcon = { url, silent -> viewModel.fetchWebsiteIcon(context, url, silent) },
+                            onFetchSingleSiteIcon = { url, siteKey -> viewModel.fetchGroupedSiteIcon(context, url, siteKey) },
+                            onFetchAllSiteIcons = { viewModel.fetchAllGroupedSiteIcons(context) },
+                            onCreateBundleCollageIcon = { viewModel.createBundleCollageLauncherIcon(context) },
                             onCustomIconUpdated = viewModel::notifyCustomIconUpdated,
                             onShowMessage = viewModel::showMessage,
                             onNavigateBackToProjects = { viewModel.navigateTo(StudioDestination.PROJECTS) }

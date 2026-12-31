@@ -37,7 +37,13 @@ class ApkBuilderTest {
             bgPushEnabled = true,
             bgPushEndpointUrl = "https://example.com/api/messages.json",
             bgPushAuthHeader = "Bearer test-token",
-            bgPushIntervalMinutes = 30L
+            bgPushIntervalMinutes = 30L,
+            groupedSitesEnabled = true,
+            groupedSites = listOf(
+                "Android Docs|https://developer.android.com|site_android",
+                "Kotlin Docs|https://kotlinlang.org/docs|site_kotlin"
+            ),
+            allowedDomains = "material.io, *.github.com"
         )
 
         val (entryCount, apkBytes) = ApkBuilder.buildSignedApkBytes(
@@ -45,10 +51,14 @@ class ApkBuilderTest {
             project = project,
             squareIconPng = iconPng,
             roundIconPng = iconPng,
-            identity = identity
+            identity = identity,
+            extraAssets = mapOf(
+                "site_icons/site_0.png" to iconPng,
+                "site_icons/site_1.png" to iconPng
+            )
         )
 
-        assertTrue("APK should contain expected entries", entryCount >= 8)
+        assertTrue("APK should contain expected entries", entryCount >= 10)
         val outApk = File("/tmp/web2apk_verified_test.apk")
         outApk.writeBytes(apkBytes)
 
@@ -90,10 +100,12 @@ class ApkBuilderTest {
         assertTrue("RECEIVE_BOOT_COMPLETED permission missing:\n$badgingOut", badgingOut.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
         assertTrue("WAKE_LOCK permission missing:\n$badgingOut", badgingOut.contains("android.permission.WAKE_LOCK"))
 
-        // 3. Verify webapp_config.json inside the built APK carries runtime permission & background push flags
+        // 3. Verify webapp_config.json and embedded site_icons inside the built APK
         ZipFile(outApk).use { zip ->
             val configEntry = zip.getEntry("assets/webapp_config.json")
             assertTrue("assets/webapp_config.json must exist in APK", configEntry != null)
+            assertTrue("assets/site_icons/site_0.png must exist in APK", zip.getEntry("assets/site_icons/site_0.png") != null)
+            assertTrue("assets/site_icons/site_1.png must exist in APK", zip.getEntry("assets/site_icons/site_1.png") != null)
             val configJson = zip.getInputStream(configEntry).bufferedReader().readText()
             assertTrue("permCamera flag missing: $configJson", configJson.contains("\"permCamera\":true"))
             assertTrue("permLocation flag missing: $configJson", configJson.contains("\"permLocation\":true"))
@@ -102,6 +114,29 @@ class ApkBuilderTest {
             assertTrue("bgPushEnabled flag missing: $configJson", configJson.contains("\"bgPushEnabled\":true"))
             assertTrue("bgPushEndpointUrl missing: $configJson", configJson.contains("\"bgPushEndpointUrl\":\"https://example.com/api/messages.json\""))
             assertTrue("bgPushIntervalMinutes missing: $configJson", configJson.contains("\"bgPushIntervalMinutes\":30"))
+            assertTrue("groupedSitesEnabled missing: $configJson", configJson.contains("\"groupedSitesEnabled\":true"))
+            assertTrue("groupedSites entry missing: $configJson", configJson.contains("\"iconAsset\":\"site_icons/site_1.png\""))
+            assertTrue("allowedDomains kotlinlang.org missing: $configJson", configJson.contains("\"kotlinlang.org\""))
+            assertTrue("allowedDomains material.io missing: $configJson", configJson.contains("\"material.io\""))
+            assertTrue("allowedDomains github.com missing: $configJson", configJson.contains("\"github.com\""))
         }
+    }
+
+    @Test
+    fun domainRoutingHelperMatchesCategoryDomainsAndRejectsExternal() {
+        val project = WebAppProject(
+            websiteUrl = "https://www.news-a.com/top",
+            groupedSitesEnabled = true,
+            groupedSites = listOf(
+                "News A|https://news-a.com",
+                "News B|https://portal.news-b.org/feed"
+            ),
+            allowedDomains = "cdn.shared-media.net, *.auth-sso.io"
+        )
+        val allowed = com.example.data.DomainRoutingHelper.collectAllowedRootHosts(project)
+        assertTrue(com.example.data.DomainRoutingHelper.isInScopeHost("https://m.news-a.com/article", allowed))
+        assertTrue(com.example.data.DomainRoutingHelper.isInScopeHost("https://portal.news-b.org/story", allowed))
+        assertTrue(com.example.data.DomainRoutingHelper.isInScopeHost("https://login.auth-sso.io/oauth", allowed))
+        assertTrue(!com.example.data.DomainRoutingHelper.isInScopeHost("https://external-ads.example.com", allowed))
     }
 }

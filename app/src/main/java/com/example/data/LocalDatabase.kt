@@ -53,6 +53,9 @@ data class ProjectEntity(
     val bgPushEndpointUrl: String = "",
     val bgPushAuthHeader: String = "",
     val bgPushIntervalMinutes: Long = 15L,
+    val groupedSitesEnabled: Boolean = false,
+    val groupedSitesJoined: String = "",
+    val allowedDomains: String = "",
     val customCss: String,
     val customJs: String,
     val buildCount: Long,
@@ -99,6 +102,13 @@ data class ProjectEntity(
         bgPushEndpointUrl = bgPushEndpointUrl,
         bgPushAuthHeader = bgPushAuthHeader,
         bgPushIntervalMinutes = bgPushIntervalMinutes,
+        groupedSitesEnabled = groupedSitesEnabled,
+        groupedSites = if (groupedSitesJoined.isEmpty()) {
+            emptyList()
+        } else {
+            groupedSitesJoined.split(NAV_DELIMITER)
+        },
+        allowedDomains = allowedDomains,
         customCss = customCss,
         customJs = customJs,
         buildCount = buildCount,
@@ -150,6 +160,11 @@ data class ProjectEntity(
             bgPushEndpointUrl = project.bgPushEndpointUrl.trim().take(500),
             bgPushAuthHeader = project.bgPushAuthHeader.trim().take(300),
             bgPushIntervalMinutes = project.bgPushIntervalMinutes.coerceIn(15L, 720L),
+            groupedSitesEnabled = project.groupedSitesEnabled,
+            groupedSitesJoined = project.groupedSites
+                .take(12)
+                .joinToString(NAV_DELIMITER) { it.replace(NAV_DELIMITER, "").take(600) },
+            allowedDomains = project.allowedDomains.trim().take(1000),
             customCss = project.customCss,
             customJs = project.customJs,
             buildCount = project.buildCount,
@@ -221,7 +236,7 @@ interface Web2ApkDao {
 
 @Database(
     entities = [ProjectEntity::class, BuildRecordEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class Web2ApkDatabase : RoomDatabase() {
@@ -240,6 +255,14 @@ abstract class Web2ApkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN groupedSitesEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN groupedSitesJoined TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE projects ADD COLUMN allowedDomains TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): Web2ApkDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -247,7 +270,7 @@ abstract class Web2ApkDatabase : RoomDatabase() {
                     Web2ApkDatabase::class.java,
                     "web2apk_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

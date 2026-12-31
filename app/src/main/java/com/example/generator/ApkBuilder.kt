@@ -2,6 +2,8 @@ package com.example.generator
 
 import android.content.Context
 import com.example.data.AppOrientation
+import com.example.data.DomainRoutingHelper
+import com.example.data.GroupedSite
 import com.example.data.ProjectValidator
 import com.example.data.WebAppProject
 import com.example.ui.components.ProjectIconStorage
@@ -49,6 +51,7 @@ object ApkBuilder {
             sizePx = 512
         )
         val roundIconPng = ProjectIconStorage.createCircularIconPng(squareIconPng, 512)
+        val siteIconAssets = collectSiteIconAssets(context, project, projectKey)
         val identity = ApkSigner.loadOrCreateIdentity(File(context.filesDir, "apk_signing"))
 
         val (entryCount, signedApkBytes) = buildSignedApkBytes(
@@ -56,7 +59,8 @@ object ApkBuilder {
             project = project,
             squareIconPng = squareIconPng,
             roundIconPng = roundIconPng,
-            identity = identity
+            identity = identity,
+            extraAssets = siteIconAssets
         )
 
         outputStream.write(signedApkBytes)
@@ -64,12 +68,30 @@ object ApkBuilder {
         return entryCount to signedApkBytes.size.toLong()
     }
 
+    internal fun collectSiteIconAssets(
+        context: Context,
+        project: WebAppProject,
+        projectKey: String
+    ): Map<String, ByteArray> {
+        if (!project.groupedSitesEnabled || project.groupedSites.isEmpty()) return emptyMap()
+        val map = LinkedHashMap<String, ByteArray>()
+        project.groupedSites.take(12).forEachIndexed { idx, wire ->
+            val site = GroupedSite.fromWire(wire, idx)
+            val bytes = ProjectIconStorage.loadSiteIconPngBytes(context, projectKey, site.effectiveIconKey(idx))
+            if (bytes != null && bytes.isNotEmpty()) {
+                map["site_icons/site_$idx.png"] = bytes
+            }
+        }
+        return map
+    }
+
     internal fun buildSignedApkBytes(
         templateApkBytes: ByteArray,
         project: WebAppProject,
         squareIconPng: ByteArray,
         roundIconPng: ByteArray,
-        identity: ApkSigner.SigningIdentity
+        identity: ApkSigner.SigningIdentity,
+        extraAssets: Map<String, ByteArray> = emptyMap()
     ): Pair<Int, ByteArray> {
         val templateEntries = readZipEntries(templateApkBytes)
 
@@ -95,7 +117,7 @@ object ApkBuilder {
             orientation = orientation
         )
         val patchedResources = AxmlEditor.patchResourcesArsc(origResources, safePkg)
-        val configJsonBytes = buildConfigJson(project).toByteArray(Charsets.UTF_8)
+        val configJsonBytes = buildConfigJson(project, extraAssets.keys).toByteArray(Charsets.UTF_8)
 
         // Assemble final entry list (resources.arsc & PNG icons first as STORED 4-byte aligned)
         val payloadEntries = mutableListOf<ApkEntrySpec>()
@@ -104,6 +126,10 @@ object ApkBuilder {
         payloadEntries.add(ApkEntrySpec(ENTRY_ICON_ROUND, roundIconPng, stored = true))
         payloadEntries.add(ApkEntrySpec(ENTRY_MANIFEST, patchedManifest, stored = false))
         payloadEntries.add(ApkEntrySpec(ENTRY_CONFIG, configJsonBytes, stored = false))
+        extraAssets.forEach { (relPath, bytes) ->
+            val normalizedRel = relPath.trimStart('/')
+            payloadEntries.add(ApkEntrySpec("assets/$normalizedRel", bytes, stored = false))
+        }
 
         // Copy classes.dex and any other non-overridden template entries
         val overridden = setOf(
@@ -112,7 +138,7 @@ object ApkBuilder {
             ENTRY_ICON_ROUND,
             ENTRY_MANIFEST,
             ENTRY_CONFIG
-        )
+        ) + extraAssets.keys.map { "assets/${it.trimStart('/')}" }
         templateEntries.forEach { (name, bytes) ->
             if (name !in overridden && !name.startsWith("META-INF/")) {
                 payloadEntries.add(ApkEntrySpec(name, bytes, stored = false))
@@ -189,7 +215,10 @@ object ApkBuilder {
         return map
     }
 
-    internal fun buildConfigJson(project: WebAppProject): String {
+    internal fun buildConfigJson(
+        project: WebAppProject,
+        availableAssetPaths: Set<String> = emptySet()
+    ): String {
         val safeUrl = ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
         val safePushUrl = if (project.bgPushEndpointUrl.isBlank()) {
             ""
@@ -197,6 +226,18 @@ object ApkBuilder {
             ProjectValidator.normalizeUrl(project.bgPushEndpointUrl)
         }
         val tabsArray = project.bottomNavEntries.take(4).joinToString(",") { "\"${escapeJson(it)}\"" }
+        val groupedSitesArray = if (project.groupedSitesEnabled) {
+            project.groupedSites.take(12).mapIndexed { idx, wire ->
+                val site = GroupedSite.fromWire(wire, idx)
+                val relAsset = "site_icons/site_$idx.png"
+                val iconAsset = if (relAsset in availableAssetPaths) relAsset else ""
+                "{\"label\":\"${escapeJson(site.label)}\",\"url\":\"${escapeJson(site.url)}\",\"iconAsset\":\"${escapeJson(iconAsset)}\"}"
+            }.joinToString(",")
+        } else {
+            ""
+        }
+        val allowedDomainsArray = DomainRoutingHelper.collectAllowedRootHosts(project)
+            .joinToString(",") { "\"${escapeJson(it)}\"" }
         return buildString {
             append('{')
             append("\"url\":\"${escapeJson(safeUrl)}\",")
@@ -216,6 +257,9 @@ object ApkBuilder {
             append("\"showTopBar\":${project.showTopBar},")
             append("\"showBottomNav\":${project.showBottomNav},")
             append("\"bottomNavEntries\":[$tabsArray],")
+            append("\"groupedSitesEnabled\":${project.groupedSitesEnabled},")
+            append("\"groupedSites\":[$groupedSitesArray],")
+            append("\"allowedDomains\":[$allowedDomainsArray],")
             append("\"permFileUpload\":${project.permFileUpload},")
             append("\"permCamera\":${project.permCamera},")
             append("\"permLocation\":${project.permLocation},")

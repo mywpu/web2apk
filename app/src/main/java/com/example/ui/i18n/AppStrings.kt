@@ -178,7 +178,23 @@ data class AppStrings(
     val sendMessageNow: String,
     val testFetchEndpoint: String,
     val copyApiExample: String,
-    val bgPushKeepAliveHint: String
+    val bgPushKeepAliveHint: String,
+
+    // Grouped Multi-Site Bundle & Allowed Domains
+    val groupedSitesTitle: String,
+    val groupedSitesSubtitle: String,
+    val groupedSitesToggleTitle: String,
+    val groupedSitesToggleSubtitle: String,
+    val siteUrlLabel: String,
+    val siteNameOptional: String,
+    val addSite: String,
+    val pasteMultipleUrls: String,
+    val pasteMultipleUrlsHint: String,
+    val fetchAllSiteIcons: String,
+    val makeBundleIcon: String,
+    val allowedDomainsTitle: String,
+    val allowedDomainsHint: String,
+    val bundledSitesCount: (count: Int) -> String
 ) {
     fun destinationLabel(dest: StudioDestination): String = when (dest) {
         StudioDestination.PROJECTS -> navProjects

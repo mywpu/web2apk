@@ -118,6 +118,7 @@ fun BuilderScreen(
     hasUnsavedChanges: Boolean,
     isSaving: Boolean,
     isFetchingIcon: Boolean,
+    isFetchingSiteIcons: Boolean,
     iconVersion: Int,
     onSelectTab: (BuilderTab) -> Unit,
     onUpdateDraft: ((WebAppProject) -> WebAppProject) -> Unit,
@@ -125,6 +126,9 @@ fun BuilderScreen(
     onEnsureSavedThen: ((WebAppProject) -> Unit) -> Unit,
     onBuildRecorded: (WebAppProject, String, ExportTarget, Int, Long) -> Unit,
     onFetchWebsiteIcon: (String, Boolean) -> Unit,
+    onFetchSingleSiteIcon: (String, String) -> Unit,
+    onFetchAllSiteIcons: () -> Unit,
+    onCreateBundleCollageIcon: () -> Unit,
     onCustomIconUpdated: () -> Unit,
     onShowMessage: (String) -> Unit,
     onNavigateBackToProjects: () -> Unit,
@@ -208,9 +212,14 @@ fun BuilderScreen(
                 when (activeTab) {
                     BuilderTab.SETUP -> SetupTabContent(
                         project = project,
+                        iconVersion = iconVersion,
                         isFetchingIcon = isFetchingIcon,
+                        isFetchingSiteIcons = isFetchingSiteIcons,
                         onUpdateDraft = onUpdateDraft,
-                        onFetchWebsiteIcon = { onFetchWebsiteIcon(project.websiteUrl, false) }
+                        onFetchWebsiteIcon = { onFetchWebsiteIcon(project.websiteUrl, false) },
+                        onFetchSingleSiteIcon = onFetchSingleSiteIcon,
+                        onFetchAllSiteIcons = onFetchAllSiteIcons,
+                        onCreateBundleCollageIcon = onCreateBundleCollageIcon
                     )
                     BuilderTab.DESIGN -> DesignTabContent(
                         project = project,
@@ -587,9 +596,14 @@ internal fun PillOptionChip(
 @Composable
 private fun SetupTabContent(
     project: WebAppProject,
+    iconVersion: Int,
     isFetchingIcon: Boolean,
+    isFetchingSiteIcons: Boolean,
     onUpdateDraft: ((WebAppProject) -> WebAppProject) -> Unit,
     onFetchWebsiteIcon: () -> Unit,
+    onFetchSingleSiteIcon: (String, String) -> Unit,
+    onFetchAllSiteIcons: () -> Unit,
+    onCreateBundleCollageIcon: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalAppStrings.current
@@ -739,6 +753,18 @@ private fun SetupTabContent(
                     }
                 }
             }
+        }
+
+        item(key = "grouped_sites_group") {
+            GroupedSitesSection(
+                project = project,
+                iconVersion = iconVersion,
+                isFetchingSiteIcons = isFetchingSiteIcons,
+                onUpdateDraft = onUpdateDraft,
+                onFetchSingleSiteIcon = onFetchSingleSiteIcon,
+                onFetchAllSiteIcons = onFetchAllSiteIcons,
+                onCreateBundleCollageIcon = onCreateBundleCollageIcon
+            )
         }
 
         item(key = "behavior_group") {
@@ -1244,6 +1270,25 @@ private fun EngineTabContent(
                                 text = s.externalLinkDesc(ExternalLinkMode.fromWire(project.externalLinkMode)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedGrayText
+                            )
+                        }
+
+                        HorizontalDivider(color = SoftBorderGray)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(s.allowedDomainsTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            OutlinedTextField(
+                                value = project.allowedDomains,
+                                onValueChange = { domains -> onUpdateDraft { it.copy(allowedDomains = domains.take(1000)) } },
+                                placeholder = { Text("docs.example.com, auth.partner.io") },
+                                supportingText = { Text(s.allowedDomainsHint) },
+                                minLines = 1,
+                                maxLines = 3,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("allowed_domains_input")
                             )
                         }
 

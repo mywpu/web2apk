@@ -51,6 +51,7 @@ object AabBuilder {
             sizePx = 512
         )
         val roundIconPng = ProjectIconStorage.createCircularIconPng(squareIconPng, 512)
+        val siteIconAssets = ApkBuilder.collectSiteIconAssets(context, project, projectKey)
         val identity = ApkSigner.loadOrCreateIdentity(File(context.filesDir, "apk_signing"))
 
         val (entryCount, signedAabBytes) = buildSignedAabBytes(
@@ -59,7 +60,8 @@ object AabBuilder {
             project = project,
             squareIconPng = squareIconPng,
             roundIconPng = roundIconPng,
-            identity = identity
+            identity = identity,
+            extraAssets = siteIconAssets
         )
 
         outputStream.write(signedAabBytes)
@@ -73,7 +75,8 @@ object AabBuilder {
         project: WebAppProject,
         squareIconPng: ByteArray,
         roundIconPng: ByteArray,
-        identity: ApkSigner.SigningIdentity
+        identity: ApkSigner.SigningIdentity,
+        extraAssets: Map<String, ByteArray> = emptyMap()
     ): Pair<Int, ByteArray> {
         val binaryEntries = readZipEntries(binaryTemplateApkBytes)
         val protoEntries = readZipEntries(protoTemplateZipBytes)
@@ -107,17 +110,20 @@ object AabBuilder {
             newPackageName = safePkg
         )
         val bundleConfigPb = ProtoBundleEditor.buildBundleConfigPb()
-        val configJsonBytes = ApkBuilder.buildConfigJson(project).toByteArray(Charsets.UTF_8)
+        val configJsonBytes = ApkBuilder.buildConfigJson(project, extraAssets.keys).toByteArray(Charsets.UTF_8)
 
-        val payloadEntries = listOf(
-            "BundleConfig.pb" to bundleConfigPb,
-            "base/manifest/AndroidManifest.xml" to patchedManifest,
-            "base/resources.pb" to patchedResources,
-            "base/dex/classes.dex" to classesDex,
-            "base/assets/webapp_config.json" to configJsonBytes,
-            "base/res/drawable-nodpi-v4/ic_launcher.png" to squareIconPng,
-            "base/res/drawable-nodpi-v4/ic_launcher_round.png" to roundIconPng
-        )
+        val payloadEntries = buildList {
+            add("BundleConfig.pb" to bundleConfigPb)
+            add("base/manifest/AndroidManifest.xml" to patchedManifest)
+            add("base/resources.pb" to patchedResources)
+            add("base/dex/classes.dex" to classesDex)
+            add("base/assets/webapp_config.json" to configJsonBytes)
+            add("base/res/drawable-nodpi-v4/ic_launcher.png" to squareIconPng)
+            add("base/res/drawable-nodpi-v4/ic_launcher_round.png" to roundIconPng)
+            extraAssets.forEach { (relPath, bytes) ->
+                add("base/assets/${relPath.trimStart('/')}" to bytes)
+            }
+        }
 
         val sigEntries = ApkSigner.generateV1SignatureEntries(
             entries = payloadEntries,

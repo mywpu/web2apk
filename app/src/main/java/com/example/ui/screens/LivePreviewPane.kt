@@ -66,12 +66,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.BottomNavItem
+import com.example.data.DomainRoutingHelper
 import com.example.data.ExternalLinkMode
+import com.example.data.GroupedSite
 import com.example.data.ProjectValidator
 import com.example.data.UserAgentMode
 import com.example.data.WebAppProject
 import com.example.ui.components.AppIconBadge
+import com.example.ui.components.ProjectIconStorage
 import com.example.ui.components.parseHexColor
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -84,15 +96,25 @@ fun LivePreviewPane(
     iconVersion: Int,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val s = LocalAppStrings.current
-    val targetUrl = remember(project.websiteUrl) {
-        ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
+    val projectKey = project.id.ifBlank { "draft_current" }
+    val groupedSites = remember(project.groupedSitesEnabled, project.groupedSites) {
+        if (project.groupedSitesEnabled) {
+            project.groupedSites.take(12).mapIndexed { idx, wire -> GroupedSite.fromWire(wire, idx) }
+        } else {
+            emptyList()
+        }
     }
-    val baseHost = remember(targetUrl) {
-        runCatching { Uri.parse(targetUrl).host.orEmpty() }.getOrDefault("")
+    val targetUrl = remember(project.websiteUrl, groupedSites) {
+        groupedSites.firstOrNull()?.url?.takeIf { it.isNotBlank() }
+            ?: ProjectValidator.normalizeUrl(project.websiteUrl).ifEmpty { "https://example.com" }
+    }
+    val allowedRoots = remember(project.websiteUrl, project.groupedSitesEnabled, project.groupedSites, project.showBottomNav, project.bottomNavEntries, project.allowedDomains) {
+        DomainRoutingHelper.collectAllowedRootHosts(project)
     }
     val latestProject by rememberUpdatedState(project)
-    val latestBaseHost by rememberUpdatedState(baseHost)
+    val latestAllowedRoots by rememberUpdatedState(allowedRoots)
 
     val primaryColor = remember(project.primaryColorHex) { parseHexColor(project.primaryColorHex) }
     val splashColor = remember(project.splashColorHex) { parseHexColor(project.splashColorHex, Color(0xFF141413)) }
@@ -108,6 +130,8 @@ fun LivePreviewPane(
     var loadStartMs by remember { mutableLongStateOf(0L) }
     var lastLoadDurationMs by remember { mutableLongStateOf(0L) }
     var selectedNavIdx by remember { mutableIntStateOf(0) }
+    var activeSiteIdx by remember { mutableIntStateOf(0) }
+    var showSiteHub by remember { mutableStateOf(false) }
     var showSplash by remember(project.splashScreenEnabled) { mutableStateOf(project.splashScreenEnabled) }
     var splashTrigger by remember { mutableIntStateOf(0) }
     var isExpandedFrame by remember { mutableStateOf(false) }
@@ -237,7 +261,7 @@ fun LivePreviewPane(
                                             val uri = request?.url ?: return false
                                             if (!request.isForMainFrame) return false
                                             val mode = ExternalLinkMode.fromWire(latestProject.externalLinkMode)
-                                            if (isExternalPreviewHost(uri, latestBaseHost) && mode != ExternalLinkMode.IN_APP) {
+                                            if (isExternalPreviewHost(uri, latestAllowedRoots) && mode != ExternalLinkMode.IN_APP) {
                                                 popupVisitedExternal = true
                                                 popupHost = uri.host.orEmpty()
                                                 popupTitle = uri.host.orEmpty()
@@ -394,6 +418,200 @@ fun LivePreviewPane(
                     }
                 }
 
+                // Floating Multi-Site Hub Pill inside Simulator
+                if (groupedSites.size > 1 && !showSplash) {
+                    val activeSite = groupedSites[activeSiteIdx.coerceIn(0, groupedSites.lastIndex)]
+                    val activeKey = activeSite.effectiveIconKey(activeSiteIdx.coerceIn(0, groupedSites.lastIndex))
+                    val activeBitmap = remember(projectKey, activeKey, iconVersion) {
+                        val f = ProjectIconStorage.siteIconFile(context, projectKey, activeKey)
+                        if (f.exists() && f.length() > 0L) {
+                            runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
+                        } else null
+                    }
+                    Surface(
+                        color = Color(0xE6141413),
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = if (project.showBottomNav) 66.dp else 16.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable { showSiteHub = true }
+                            .testTag("preview_site_hub_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(primaryColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (activeBitmap != null) {
+                                    Image(
+                                        bitmap = activeBitmap,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Text(
+                                        text = activeSite.label.take(1).uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${activeSite.label} • ${groupedSites.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Multi-Site Hub Sheet Overlay inside Simulator
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showSiteHub && groupedSites.isNotEmpty(),
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 4 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 4 }),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { showSiteHub = false },
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = false) {}
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = project.appName.ifBlank { "Site Bundle" },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF141413)
+                                        )
+                                        Text(
+                                            text = s.bundledSitesCount(groupedSites.size),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF6B7280)
+                                        )
+                                    }
+                                    IconButton(onClick = { showSiteHub = false }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Close site hub", tint = Color(0xFF141413))
+                                    }
+                                }
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    contentPadding = PaddingValues(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    itemsIndexed(groupedSites) { idx, site ->
+                                        val selected = idx == activeSiteIdx
+                                        val key = site.effectiveIconKey(idx)
+                                        val bmp = remember(projectKey, key, iconVersion) {
+                                            val f = ProjectIconStorage.siteIconFile(context, projectKey, key)
+                                            if (f.exists() && f.length() > 0L) {
+                                                runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
+                                            } else null
+                                        }
+                                        Surface(
+                                            color = if (selected) Color(0xFF141413) else Color(0xFFF5F6F8),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    activeSiteIdx = idx
+                                                    showSiteHub = false
+                                                    loadError = null
+                                                    webViewRef?.loadUrl(site.url)
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(primaryColor),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bitmap = bmp,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            contentScale = ContentScale.Crop
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = site.label.take(2).uppercase(),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = site.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (selected) Color.White else Color(0xFF141413),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = DomainRoutingHelper.normalizeHost(site.url),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (selected) Color.White.copy(alpha = 0.7f) else Color(0xFF6B7280),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // In-App External URL Popup Window Overlay (with X close + auto-redirect back to main page)
                 val showPopup = popupUrl != null || popupTransportMsg != null
                 androidx.compose.animation.AnimatedVisibility(
@@ -504,12 +722,12 @@ fun LivePreviewPane(
                                                 ): Boolean {
                                                     val uri = request?.url ?: return false
                                                     if (!request.isForMainFrame) return false
-                                                    if (isExternalPreviewHost(uri, latestBaseHost)) {
+                                                    if (isExternalPreviewHost(uri, latestAllowedRoots)) {
                                                         popupVisitedExternal = true
                                                         popupHost = uri.host.orEmpty()
                                                         return false
                                                     }
-                                                    if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                    if (isAppPreviewHost(uri, latestAllowedRoots) && popupVisitedExternal) {
                                                         returnToMainPreviewWithUrl(uri.toString())
                                                         return true
                                                     }
@@ -523,10 +741,10 @@ fun LivePreviewPane(
                                                 ) {
                                                     if (!url.isNullOrBlank()) {
                                                         val uri = Uri.parse(url)
-                                                        if (isExternalPreviewHost(uri, latestBaseHost)) {
+                                                        if (isExternalPreviewHost(uri, latestAllowedRoots)) {
                                                             popupVisitedExternal = true
                                                             popupHost = uri.host.orEmpty()
-                                                        } else if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                        } else if (isAppPreviewHost(uri, latestAllowedRoots) && popupVisitedExternal) {
                                                             view?.stopLoading()
                                                             returnToMainPreviewWithUrl(url)
                                                             return
@@ -538,7 +756,7 @@ fun LivePreviewPane(
                                                 override fun onPageFinished(view: WebView?, url: String?) {
                                                     if (!url.isNullOrBlank()) {
                                                         val uri = Uri.parse(url)
-                                                        if (isAppPreviewHost(uri, latestBaseHost) && popupVisitedExternal) {
+                                                        if (isAppPreviewHost(uri, latestAllowedRoots) && popupVisitedExternal) {
                                                             returnToMainPreviewWithUrl(url)
                                                             return
                                                         }
@@ -694,26 +912,19 @@ private fun applyProjectSettings(
     }
 }
 
-private fun normalizedPreviewRootHost(host: String?): String {
-    val lower = host?.trim()?.lowercase().orEmpty()
-    return if (lower.startsWith("www.")) lower.removePrefix("www.") else lower
-}
-
-private fun isAppPreviewHost(uri: Uri?, baseHost: String): Boolean {
-    if (uri == null || baseHost.isBlank()) return false
+private fun isAppPreviewHost(uri: Uri?, allowedRoots: Set<String>): Boolean {
+    if (uri == null || allowedRoots.isEmpty()) return false
     val scheme = uri.scheme?.lowercase().orEmpty()
     if (scheme != "http" && scheme != "https") return false
-    val host = normalizedPreviewRootHost(uri.host)
-    val appRoot = normalizedPreviewRootHost(baseHost)
-    if (host.isEmpty() || appRoot.isEmpty()) return false
-    return host == appRoot || host.endsWith(".$appRoot")
+    val host = uri.host ?: return false
+    return DomainRoutingHelper.isInScopeHost(host, allowedRoots)
 }
 
-private fun isExternalPreviewHost(uri: Uri?, baseHost: String): Boolean {
-    if (uri == null || baseHost.isBlank()) return false
+private fun isExternalPreviewHost(uri: Uri?, allowedRoots: Set<String>): Boolean {
+    if (uri == null || allowedRoots.isEmpty()) return false
     val scheme = uri.scheme?.lowercase().orEmpty()
     if (scheme != "http" && scheme != "https") return false
-    return !isAppPreviewHost(uri, baseHost)
+    return !isAppPreviewHost(uri, allowedRoots)
 }
 
 private fun injectCustomScripts(view: WebView?, project: WebAppProject) {

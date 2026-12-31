@@ -38,7 +38,12 @@ class AabBuilderTest {
             orientation = AppOrientation.LANDSCAPE.wire,
             bgPushEnabled = true,
             bgPushEndpointUrl = "https://example.org/api/push.json",
-            bgPushIntervalMinutes = 15L
+            bgPushIntervalMinutes = 15L,
+            groupedSitesEnabled = true,
+            groupedSites = listOf(
+                "Main|https://example.org/app|site_main",
+                "Docs|https://docs.example.net|site_docs"
+            )
         )
 
         val (entryCount, aabBytes) = AabBuilder.buildSignedAabBytes(
@@ -47,10 +52,11 @@ class AabBuilderTest {
             project = project,
             squareIconPng = iconPng,
             roundIconPng = iconPng,
-            identity = identity
+            identity = identity,
+            extraAssets = mapOf("site_icons/site_0.png" to iconPng)
         )
 
-        assertTrue("AAB should contain all bundle + signature entries", entryCount >= 10)
+        assertTrue("AAB should contain all bundle + signature entries", entryCount >= 11)
         val outAab = File("/tmp/web2apk_verified_test.aab")
         outAab.writeBytes(aabBytes)
 
@@ -62,6 +68,7 @@ class AabBuilderTest {
             assertNotNull("base/resources.pb missing", zip.getEntry("base/resources.pb"))
             assertNotNull("base/dex/classes.dex missing", zip.getEntry("base/dex/classes.dex"))
             assertNotNull("base/assets/webapp_config.json missing", zip.getEntry("base/assets/webapp_config.json"))
+            assertNotNull("base/assets/site_icons/site_0.png missing", zip.getEntry("base/assets/site_icons/site_0.png"))
             assertNotNull("base/res/drawable-nodpi-v4/ic_launcher.png missing", zip.getEntry("base/res/drawable-nodpi-v4/ic_launcher.png"))
             assertNotNull("META-INF/MANIFEST.MF missing", zip.getEntry("META-INF/MANIFEST.MF"))
             assertNotNull("META-INF/WEB2APK.SF missing", zip.getEntry("META-INF/WEB2APK.SF"))
@@ -70,6 +77,8 @@ class AabBuilderTest {
             val cfg = zip.getInputStream(zip.getEntry("base/assets/webapp_config.json")).bufferedReader().readText()
             assertTrue("bgPushEnabled missing in AAB config: $cfg", cfg.contains("\"bgPushEnabled\":true"))
             assertTrue("bgPushEndpointUrl missing in AAB config: $cfg", cfg.contains("\"bgPushEndpointUrl\":\"https://example.org/api/push.json\""))
+            assertTrue("groupedSitesEnabled missing in AAB config: $cfg", cfg.contains("\"groupedSitesEnabled\":true"))
+            assertTrue("allowedDomains docs.example.net missing in AAB config: $cfg", cfg.contains("\"docs.example.net\""))
 
             // Extract base/ entries into a flat proto-format APK so aapt2 can validate & convert our patched protobufs!
             ZipOutputStream(FileOutputStream(protoTestApk)).use { zos ->
