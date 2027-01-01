@@ -145,48 +145,54 @@ public class WebAppActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        loadConfigFromAssets();
-        applySystemBars();
+        try {
+            loadConfigFromAssets();
 
-        rootContainer = new FrameLayout(this);
-        rootContainer.setBackgroundColor(Color.WHITE);
+            rootContainer = new FrameLayout(this);
+            rootContainer.setBackgroundColor(Color.WHITE);
 
-        final LinearLayout mainColumn = new LinearLayout(this);
-        mainColumn.setOrientation(LinearLayout.VERTICAL);
-        mainColumn.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+            final LinearLayout mainColumn = new LinearLayout(this);
+            mainColumn.setOrientation(LinearLayout.VERTICAL);
+            mainColumn.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
 
-        if (Build.VERSION.SDK_INT >= 28) {
-            rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    DisplayCutout cutout = insets.getDisplayCutout();
-                    int left = cutout != null ? cutout.getSafeInsetLeft() : 0;
-                    int top = cutout != null ? cutout.getSafeInsetTop() : 0;
-                    int right = cutout != null ? cutout.getSafeInsetRight() : 0;
-                    int bottom = cutout != null ? cutout.getSafeInsetBottom() : 0;
-                    mainColumn.setPadding(left, top, right, bottom);
-                    return insets;
-                }
-            });
-        }
+            if (Build.VERSION.SDK_INT >= 28) {
+                rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                    @Override
+                    public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                        if (insets == null) return null;
+                        try {
+                            DisplayCutout cutout = insets.getDisplayCutout();
+                            int left = cutout != null ? cutout.getSafeInsetLeft() : 0;
+                            int top = cutout != null ? cutout.getSafeInsetTop() : 0;
+                            int right = cutout != null ? cutout.getSafeInsetRight() : 0;
+                            int bottom = cutout != null ? cutout.getSafeInsetBottom() : 0;
+                            mainColumn.setPadding(left, top, right, bottom);
+                        } catch (Throwable ignored) {}
+                        return insets;
+                    }
+                });
+            }
 
-        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progressBar.setMax(100);
-        progressBar.setVisibility(View.GONE);
-        LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-        mainColumn.addView(progressBar, pbParams);
+            progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progressBar.setMax(100);
+            progressBar.setVisibility(View.GONE);
+            LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+            mainColumn.addView(progressBar, pbParams);
 
-        webView = new WebView(this);
-        configureWebViewSettings(webView, true);
-        webView.addJavascriptInterface(new PermissionJsBridge(), "Web2ApkPermissions");
-        webView.addJavascriptInterface(new PushJsBridge(), "Web2ApkPush");
-        webView.addJavascriptInterface(new SitesJsBridge(), "Web2ApkSites");
+            webView = createWebViewSafely();
+            if (webView == null) {
+                showStartupFallbackUi("Android System WebView is currently unavailable or updating.");
+                return;
+            }
+            configureWebViewSettings(webView, true);
+            webView.addJavascriptInterface(new PermissionJsBridge(), "Web2ApkPermissions");
+            webView.addJavascriptInterface(new PushJsBridge(), "Web2ApkPush");
+            webView.addJavascriptInterface(new SitesJsBridge(), "Web2ApkSites");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -299,6 +305,7 @@ public class WebAppActivity extends Activity {
         }
 
         setContentView(rootContainer);
+        applySystemBars();
 
         String launchUrl = extractTargetUrlFromIntent(getIntent());
         if (TextUtils.isEmpty(launchUrl)) {
@@ -308,11 +315,100 @@ public class WebAppActivity extends Activity {
                 launchUrl = baseUrl;
             }
         }
+        launchUrl = ensureHttpScheme(launchUrl);
         syncActiveSiteFromUrl(launchUrl);
         webView.loadUrl(launchUrl);
 
-        requestStartupPermissions();
-        WebPushEngine.ensureScheduled(this);
+        rootContainer.post(new Runnable() {
+            @Override
+            public void run() {
+                applySystemBars();
+                requestStartupPermissions();
+            }
+        });
+        try {
+            WebPushEngine.ensureScheduled(this);
+        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            showStartupFallbackUi(t.getClass().getSimpleName() + ": " + (t.getMessage() != null ? t.getMessage() : "Startup error"));
+        }
+    }
+
+    private WebView createWebViewSafely() {
+        try {
+            return new WebView(this);
+        } catch (Throwable firstErr) {
+            try {
+                return new WebView(getApplicationContext());
+            } catch (Throwable secondErr) {
+                return null;
+            }
+        }
+    }
+
+    private String ensureHttpScheme(String raw) {
+        if (TextUtils.isEmpty(raw)) return "https://example.com";
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return trimmed;
+        }
+        return "https://" + trimmed;
+    }
+
+    private void showStartupFallbackUi(final String reason) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER);
+            box.setBackgroundColor(Color.WHITE);
+            box.setPadding(dp(28), dp(28), dp(28), dp(28));
+
+            TextView title = new TextView(this);
+            title.setText(appName);
+            title.setTextColor(Color.parseColor("#141413"));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setGravity(Gravity.CENTER);
+            box.addView(title);
+
+            TextView msg = new TextView(this);
+            msg.setText(reason != null ? reason : "Unable to start WebView.");
+            msg.setTextColor(Color.parseColor("#555555"));
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            msg.setGravity(Gravity.CENTER);
+            msg.setPadding(0, dp(12), 0, dp(20));
+            box.addView(msg);
+
+            TextView openBtn = new TextView(this);
+            openBtn.setText("Open in Browser");
+            openBtn.setTextColor(Color.WHITE);
+            openBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            openBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            openBtn.setGravity(Gravity.CENTER);
+            openBtn.setPadding(dp(24), dp(14), dp(24), dp(14));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(primaryColor);
+            bg.setCornerRadius(dp(14));
+            openBtn.setBackground(bg);
+            openBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ensureHttpScheme(baseUrl))));
+                    } catch (Throwable ignored) {}
+                }
+            });
+            box.addView(openBtn);
+            setContentView(box);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applySystemBars();
+        }
     }
 
     @Override
@@ -323,8 +419,9 @@ public class WebAppActivity extends Activity {
         if (!TextUtils.isEmpty(target) && webView != null) {
             closeHubOverlay();
             closeExternalPopup();
-            syncActiveSiteFromUrl(target);
-            webView.loadUrl(target);
+            String normalized = ensureHttpScheme(target);
+            syncActiveSiteFromUrl(normalized);
+            webView.loadUrl(normalized);
         }
     }
 
@@ -334,7 +431,22 @@ public class WebAppActivity extends Activity {
         try {
             CookieManager.getInstance().flush();
         } catch (Throwable ignored) {}
-        WebPushEngine.ensureScheduled(this);
+        try {
+            WebPushEngine.ensureScheduled(this);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            closeExternalPopup();
+            if (webView != null) {
+                webView.stopLoading();
+                webView.destroy();
+                webView = null;
+            }
+        } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     @Override
@@ -533,7 +645,14 @@ public class WebAppActivity extends Activity {
         if (!TextUtils.isEmpty(entry.iconAsset)) {
             try (InputStream is = getAssets().open(entry.iconAsset)) {
                 Bitmap bmp = BitmapFactory.decodeStream(is);
-                if (bmp != null) return bmp;
+                if (bmp != null) {
+                    if (bmp.getWidth() > 128 || bmp.getHeight() > 128) {
+                        Bitmap scaled = Bitmap.createScaledBitmap(bmp, 128, 128, true);
+                        if (scaled != bmp) bmp.recycle();
+                        return scaled;
+                    }
+                    return bmp;
+                }
             } catch (Throwable ignored) {}
         }
         return renderMonogramBitmap(entry.label, index);
@@ -586,13 +705,14 @@ public class WebAppActivity extends Activity {
             List<ShortcutInfo> shortcuts = new ArrayList<>();
             for (int i = 0; i < max; i++) {
                 SiteEntry site = groupedSites.get(i);
+                String safeLabel = !TextUtils.isEmpty(site.label) ? site.label : ("Site " + (i + 1));
                 Intent intent = new Intent(this, WebAppActivity.class);
                 intent.setAction(Intent.ACTION_VIEW);
-                intent.putExtra(WebPushEngine.EXTRA_TARGET_URL, site.url);
+                intent.putExtra(WebPushEngine.EXTRA_TARGET_URL, ensureHttpScheme(site.url));
 
                 ShortcutInfo.Builder sb = new ShortcutInfo.Builder(this, "web2apk_site_" + i)
-                        .setShortLabel(site.label)
-                        .setLongLabel(site.label + " (" + site.host + ")")
+                        .setShortLabel(safeLabel)
+                        .setLongLabel(TextUtils.isEmpty(site.host) ? safeLabel : (safeLabel + " (" + site.host + ")"))
                         .setIntent(intent);
                 if (site.iconBitmap != null) {
                     sb.setIcon(Icon.createWithBitmap(site.iconBitmap));
@@ -904,47 +1024,60 @@ public class WebAppActivity extends Activity {
     }
 
     private void showSplashOverlay() {
-        final FrameLayout splash = new FrameLayout(this);
-        splash.setBackgroundColor(splashColor);
-        LinearLayout center = new LinearLayout(this);
-        center.setOrientation(LinearLayout.VERTICAL);
-        center.setGravity(Gravity.CENTER);
+        try {
+            final FrameLayout splash = new FrameLayout(this);
+            splash.setBackgroundColor(splashColor);
+            LinearLayout center = new LinearLayout(this);
+            center.setOrientation(LinearLayout.VERTICAL);
+            center.setGravity(Gravity.CENTER);
 
-        ImageView iconIv = new ImageView(this);
-        int iconRes = getApplicationInfo().icon;
-        if (iconRes != 0) iconIv.setImageResource(iconRes);
-        center.addView(iconIv, new LinearLayout.LayoutParams(dp(84), dp(84)));
+            ImageView iconIv = new ImageView(this);
+            try {
+                int iconRes = getApplicationInfo().icon;
+                if (iconRes != 0) iconIv.setImageResource(iconRes);
+            } catch (Throwable ignored) {}
+            center.addView(iconIv, new LinearLayout.LayoutParams(dp(84), dp(84)));
 
-        TextView titleTv = new TextView(this);
-        titleTv.setText(appName);
-        titleTv.setTextColor(Color.WHITE);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setPadding(0, dp(16), 0, 0);
-        center.addView(titleTv);
+            TextView titleTv = new TextView(this);
+            titleTv.setText(appName);
+            titleTv.setTextColor(Color.WHITE);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setPadding(0, dp(16), 0, 0);
+            center.addView(titleTv);
 
-        splash.addView(center, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-        ));
-        rootContainer.addView(splash, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+            splash.addView(center, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+            ));
+            rootContainer.addView(splash, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
 
-        long dur = Math.max(500L, Math.min(5000L, splashDurationMs));
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                splash.animate().alpha(0f).setDuration(250L).withEndAction(new Runnable() {
-                    @Override
-                    public void run() {
-                        rootContainer.removeView(splash);
+            long dur = Math.max(500L, Math.min(5000L, splashDurationMs));
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    try {
+                        splash.animate().alpha(0f).setDuration(250L).withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    if (rootContainer != null) rootContainer.removeView(splash);
+                                } catch (Throwable ignored) {}
+                            }
+                        }).start();
+                    } catch (Throwable ignored) {
+                        try {
+                            if (rootContainer != null) rootContainer.removeView(splash);
+                        } catch (Throwable ignored2) {}
                     }
-                }).start();
-            }
-        }, dur);
+                }
+            }, dur);
+        } catch (Throwable ignored) {}
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1028,7 +1161,16 @@ public class WebAppActivity extends Activity {
         popupProgressBar.setMax(100);
         sheet.addView(popupProgressBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
-        popupWebView = new WebView(this);
+        popupWebView = createWebViewSafely();
+        if (popupWebView == null) {
+            closeExternalPopup();
+            if (!TextUtils.isEmpty(url)) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Throwable ignored) {}
+            }
+            return;
+        }
         configureWebViewSettings(popupWebView, false);
         popupWebView.setWebViewClient(new WebViewClient() {
             @Override
@@ -1201,50 +1343,62 @@ public class WebAppActivity extends Activity {
             ws.setUserAgentString(customUserAgent.trim());
         }
 
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(view, true);
+        } catch (Throwable ignored) {}
     }
 
     private void applySystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController ctrl = getWindow().getInsetsController();
-            if (ctrl != null) {
-                ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController ctrl = window.getInsetsController();
+                if (ctrl != null) {
+                    ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    if (fullscreenMode) {
+                        ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    } else {
+                        ctrl.hide(WindowInsets.Type.statusBars());
+                    }
+                }
+            } else {
+                int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
                 if (fullscreenMode) {
-                    ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                } else {
-                    ctrl.hide(WindowInsets.Type.statusBars());
+                    flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                }
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    decor.setSystemUiVisibility(flags);
                 }
             }
-        } else {
-            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-            if (fullscreenMode) {
-                flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            }
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        } catch (Throwable ignored) {}
     }
 
     private void requestStartupPermissions() {
-        List<String> missing = new ArrayList<>();
-        if (permCamera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.CAMERA);
-        }
-        if (permMicrophone && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.RECORD_AUDIO);
-        }
-        if (permLocation && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
-            missing.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-        }
-        if (bgPushEnabled && Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-            missing.add("android.permission.POST_NOTIFICATIONS");
-        }
-        if (!missing.isEmpty()) {
-            requestPermissions(missing.toArray(new String[0]), PERM_REQ);
-        }
+        try {
+            List<String> missing = new ArrayList<>();
+            if (permCamera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.CAMERA);
+            }
+            if (permMicrophone && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (permLocation && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
+                missing.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+            }
+            if (bgPushEnabled && Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                missing.add("android.permission.POST_NOTIFICATIONS");
+            }
+            if (!missing.isEmpty()) {
+                requestPermissions(missing.toArray(new String[0]), PERM_REQ);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void handleWebPermissionRequest(PermissionRequest req) {

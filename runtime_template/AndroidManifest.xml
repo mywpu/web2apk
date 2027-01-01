@@ -23,6 +23,7 @@
 
     <application
         android:allowBackup="true"
+        android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher_round"
         android:label="Web2APK App"
@@ -32,7 +33,7 @@
 
         <activity
             android:name="com.web2apk.runtime.WebAppActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait">

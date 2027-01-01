@@ -26,6 +26,7 @@ object ApkBuilder {
     private const val TEMPLATE_ASSET_NAME = "web2apk_template.apk"
     private const val ENTRY_MANIFEST = "AndroidManifest.xml"
     private const val ENTRY_RESOURCES = "resources.arsc"
+    private const val ENTRY_DEX = "classes.dex"
     private const val ENTRY_CONFIG = "assets/webapp_config.json"
     private const val ENTRY_ICON = "res/drawable-nodpi-v4/ic_launcher.png"
     private const val ENTRY_ICON_ROUND = "res/drawable-nodpi-v4/ic_launcher_round.png"
@@ -119,9 +120,16 @@ object ApkBuilder {
         val patchedResources = AxmlEditor.patchResourcesArsc(origResources, safePkg)
         val configJsonBytes = buildConfigJson(project, extraAssets.keys).toByteArray(Charsets.UTF_8)
 
-        // Assemble final entry list (resources.arsc & PNG icons first as STORED 4-byte aligned)
+        val classesDex = requireNotNull(templateEntries[ENTRY_DEX]) {
+            "Template APK missing classes.dex"
+        }
+
+        // Assemble final entry list:
+        // Store resources.arsc, classes.dex, and PNG icons uncompressed & 4-byte aligned
+        // so ART can mmap classes.dex and AssetManager can mmap resources.arsc directly (API 24-36).
         val payloadEntries = mutableListOf<ApkEntrySpec>()
         payloadEntries.add(ApkEntrySpec(ENTRY_RESOURCES, patchedResources, stored = true))
+        payloadEntries.add(ApkEntrySpec(ENTRY_DEX, classesDex, stored = true))
         payloadEntries.add(ApkEntrySpec(ENTRY_ICON, squareIconPng, stored = true))
         payloadEntries.add(ApkEntrySpec(ENTRY_ICON_ROUND, roundIconPng, stored = true))
         payloadEntries.add(ApkEntrySpec(ENTRY_MANIFEST, patchedManifest, stored = false))
@@ -131,9 +139,10 @@ object ApkBuilder {
             payloadEntries.add(ApkEntrySpec("assets/$normalizedRel", bytes, stored = false))
         }
 
-        // Copy classes.dex and any other non-overridden template entries
+        // Copy any remaining non-overridden template entries
         val overridden = setOf(
             ENTRY_RESOURCES,
+            ENTRY_DEX,
             ENTRY_ICON,
             ENTRY_ICON_ROUND,
             ENTRY_MANIFEST,
@@ -174,6 +183,7 @@ object ApkBuilder {
         ZipOutputStream(baos).use { zos ->
             for (spec in entries) {
                 val entry = ZipEntry(spec.name)
+                entry.time = 1704067200000L // Deterministic DOS time (2024-01-01 UTC) safe in all timezones
                 if (spec.stored) {
                     entry.method = ZipEntry.STORED
                     entry.size = spec.data.size.toLong()

@@ -100,8 +100,22 @@ class ApkBuilderTest {
         assertTrue("RECEIVE_BOOT_COMPLETED permission missing:\n$badgingOut", badgingOut.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
         assertTrue("WAKE_LOCK permission missing:\n$badgingOut", badgingOut.contains("android.permission.WAKE_LOCK"))
 
-        // 3. Verify webapp_config.json and embedded site_icons inside the built APK
+        // 2b. Verify 4-byte alignment of all STORED entries (resources.arsc, classes.dex, icons) with official zipalign
+        val alignProc = ProcessBuilder(
+            File(buildTools, "zipalign").absolutePath,
+            "-c",
+            "-v",
+            "4",
+            outApk.absolutePath
+        ).redirectErrorStream(true).start()
+        val alignOut = alignProc.inputStream.bufferedReader().readText()
+        val alignCode = alignProc.waitFor()
+        assertTrue("zipalign verification failed ($alignCode):\n$alignOut", alignCode == 0)
+
+        // 3. Verify webapp_config.json, uncompressed classes.dex, and embedded site_icons inside the built APK
         ZipFile(outApk).use { zip ->
+            val dexEntry = zip.getEntry("classes.dex")
+            assertTrue("classes.dex must exist and be STORED uncompressed", dexEntry != null && dexEntry.method == java.util.zip.ZipEntry.STORED)
             val configEntry = zip.getEntry("assets/webapp_config.json")
             assertTrue("assets/webapp_config.json must exist in APK", configEntry != null)
             assertTrue("assets/site_icons/site_0.png must exist in APK", zip.getEntry("assets/site_icons/site_0.png") != null)
