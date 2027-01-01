@@ -44,7 +44,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -124,7 +124,6 @@ fun LivePreviewPane(
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember(targetUrl) { mutableStateOf(targetUrl) }
-    var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var loadStartMs by remember { mutableLongStateOf(0L) }
@@ -141,7 +140,6 @@ fun LivePreviewPane(
     var popupTransportMsg by remember { mutableStateOf<Message?>(null) }
     var popupTitle by remember { mutableStateOf("") }
     var popupHost by remember { mutableStateOf("") }
-    var popupProgress by remember { mutableIntStateOf(0) }
     var popupCanGoBack by remember { mutableStateOf(false) }
     var popupVisitedExternal by remember { mutableStateOf(false) }
     var popupWebViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -153,7 +151,6 @@ fun LivePreviewPane(
         popupTransportMsg = null
         popupTitle = ""
         popupHost = ""
-        popupProgress = 0
         popupCanGoBack = false
         popupVisitedExternal = false
     }
@@ -300,10 +297,6 @@ fun LivePreviewPane(
                                         }
                                     }
                                     webChromeClient = object : WebChromeClient() {
-                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                            progress = newProgress
-                                        }
-
                                         override fun onCreateWindow(
                                             view: WebView?,
                                             isDialog: Boolean,
@@ -698,16 +691,6 @@ fun LivePreviewPane(
                                     }
                                 }
                                 HorizontalDivider(color = Color(0xFFECECEC))
-                                if (popupProgress in 1..99) {
-                                    LinearProgressIndicator(
-                                        progress = { popupProgress / 100f },
-                                        color = primaryColor,
-                                        trackColor = Color.Transparent,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                    )
-                                }
                                 AndroidView(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -763,16 +746,11 @@ fun LivePreviewPane(
                                                         popupHost = uri.host.orEmpty()
                                                     }
                                                     popupCanGoBack = view?.canGoBack() == true
-                                                    popupProgress = 100
                                                 }
                                             }
                                             webChromeClient = object : WebChromeClient() {
                                                 override fun onReceivedTitle(view: WebView?, title: String?) {
                                                     if (!title.isNullOrBlank()) popupTitle = title
-                                                }
-
-                                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                                    popupProgress = newProgress
                                                 }
 
                                                 override fun onCloseWindow(window: WebView?) {
@@ -813,7 +791,12 @@ fun LivePreviewPane(
                             .background(splashColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             AppIconBadge(
                                 appName = project.appName,
                                 iconBgHex = project.iconBgHex,
@@ -827,14 +810,18 @@ fun LivePreviewPane(
                             Text(
                                 text = project.appName.ifBlank { "Web App" },
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = Color.White
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "v${project.versionName}",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.65f)
+                                color = Color.White.copy(alpha = 0.65f),
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

@@ -443,6 +443,7 @@ object AndroidProjectGenerator {
             import android.view.Gravity
             import android.view.View
             import android.view.ViewGroup
+            import android.view.WindowManager
             import android.webkit.GeolocationPermissions
             import android.webkit.JavascriptInterface
             import android.webkit.PermissionRequest
@@ -455,7 +456,6 @@ object AndroidProjectGenerator {
             import android.webkit.WebViewClient
             import android.widget.FrameLayout
             import android.widget.LinearLayout
-            import android.widget.ProgressBar
             import android.widget.TextView
             import androidx.activity.OnBackPressedCallback
             import androidx.activity.result.contract.ActivityResultContracts
@@ -470,8 +470,8 @@ object AndroidProjectGenerator {
 
             class MainActivity : AppCompatActivity() {
 
+                private lateinit var rootContainer: FrameLayout
                 private lateinit var webView: WebView
-                private lateinit var progressBar: ProgressBar
                 private var swipeRefresh: SwipeRefreshLayout? = null
                 private var filePathCallback: ValueCallback<Array<Uri>>? = null
                 private var pendingWebPermission: PermissionRequest? = null
@@ -576,7 +576,19 @@ object AndroidProjectGenerator {
                         insetsController.hide(WindowInsetsCompat.Type.statusBars())
                     }
 
-                    val rootContainer = FrameLayout(this)
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        window.attributes = window.attributes.apply {
+                            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            } else {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            }
+                        }
+                    }
+
+                    rootContainer = FrameLayout(this).apply {
+                        setBackgroundColor(splashColor)
+                    }
                     val mainColumn = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = FrameLayout.LayoutParams(
@@ -590,15 +602,19 @@ object AndroidProjectGenerator {
                         insets
                     }
 
-                    progressBar = ProgressBar(
-                        this,
-                        null,
-                        android.R.attr.progressBarStyleHorizontal
-                    ).apply {
-                        visibility = View.GONE
+                    fun applyTopBarColor(color: Int) {
+                        rootContainer.setBackgroundColor(color)
+                        if (::webView.isInitialized) webView.setBackgroundColor(color)
+                        window.statusBarColor = color
+                        window.navigationBarColor = color
+                        window.decorView.setBackgroundColor(color)
+                        val luminance = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)
+                        insetsController.isAppearanceLightStatusBars = luminance > 160.0
+                        insetsController.isAppearanceLightNavigationBars = luminance > 160.0
                     }
 
                     webView = WebView(this).apply {
+                        setBackgroundColor(splashColor)
                         settings.javaScriptEnabled = ${project.javascriptEnabled}
                         settings.domStorageEnabled = ${project.domStorageEnabled}
                         settings.builtInZoomControls = ${project.zoomControlsEnabled}
@@ -610,6 +626,13 @@ object AndroidProjectGenerator {
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         addJavascriptInterface(PermissionJsBridge(), "Web2ApkPermissions")
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun setTopColor(r: Int, g: Int, b: Int) {
+                                val c = Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+                                runOnUiThread { applyTopBarColor(c) }
+                            }
+                        }, "Web2ApkTheme")
                         ${
                             when (uaMode) {
                                 UserAgentMode.DESKTOP -> """settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36""""
@@ -648,13 +671,20 @@ object AndroidProjectGenerator {
                                 }
                             }
 
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                progressBar.visibility = View.VISIBLE
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                super.onPageCommitVisible(view, url)
+                                view?.evaluateJavascript(
+                                    "(function(){if(!window.Web2ApkTheme)return;var el=document.elementFromPoint((window.innerWidth||360)/2,4)||document.body||document.documentElement;var cur=el;while(cur&&cur.nodeType===1){var m=getComputedStyle(cur).backgroundColor.match(/rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,/\\s]+([\\d.]+))?\\)/);if(m&&(m[4]===undefined||parseFloat(m[4])>=0.1)){window.Web2ApkTheme.setTopColor(+m[1],+m[2],+m[3]);return;}cur=cur.parentElement;}})();",
+                                    null
+                                )
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                progressBar.visibility = View.GONE
                                 swipeRefresh?.isRefreshing = false
+                                view?.evaluateJavascript(
+                                    "(function(){if(!window.Web2ApkTheme)return;var el=document.elementFromPoint((window.innerWidth||360)/2,4)||document.body||document.documentElement;var cur=el;while(cur&&cur.nodeType===1){var m=getComputedStyle(cur).backgroundColor.match(/rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,/\\s]+([\\d.]+))?\\)/);if(m&&(m[4]===undefined||parseFloat(m[4])>=0.1)){window.Web2ApkTheme.setTopColor(+m[1],+m[2],+m[3]);return;}cur=cur.parentElement;}})();",
+                                    null
+                                )
                                 if (customCss.isNotBlank()) {
                                     val encodedCss = customCss.replace("'", "\\'")
                                     view?.evaluateJavascript(
@@ -679,11 +709,6 @@ object AndroidProjectGenerator {
                         }
 
                         webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progressBar.progress = newProgress
-                                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                            }
-
                             override fun onShowFileChooser(
                                 webView: WebView?,
                                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -795,11 +820,17 @@ object AndroidProjectGenerator {
                             )
                             val titleView = TextView(context).apply {
                                 text = getString(R.string.app_name)
-                                textSize = 26f
-                                setTextColor(Color.WHITE)
+                                textSize = 24f
+                                val splashLum = 0.299 * Color.red(splashColor) + 0.587 * Color.green(splashColor) + 0.114 * Color.blue(splashColor)
+                                setTextColor(if (splashLum > 160.0) Color.parseColor("#141413") else Color.WHITE)
                                 gravity = Gravity.CENTER
+                                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                                isSingleLine = false
+                                maxLines = 4
+                                ellipsize = null
+                                setPadding(64, 16, 64, 16)
                                 layoutParams = FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT,
                                     Gravity.CENTER
                                 )

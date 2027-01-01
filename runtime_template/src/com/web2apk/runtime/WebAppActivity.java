@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -31,6 +32,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -44,7 +46,6 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -91,14 +92,13 @@ public class WebAppActivity extends Activity {
 
     private FrameLayout rootContainer;
     private WebView webView;
-    private ProgressBar progressBar;
+    private int currentTopBarColor = Color.BLACK;
 
     private FrameLayout popupOverlay;
     private WebView popupWebView;
     private TextView popupTitleView;
     private TextView popupHostView;
     private View popupBackBtn;
-    private ProgressBar popupProgressBar;
     private boolean popupVisitedExternal = false;
 
     // Multi-Site Hub UI
@@ -149,8 +149,13 @@ public class WebAppActivity extends Activity {
         try {
             loadConfigFromAssets();
 
+            int initialBg = splashEnabled
+                    ? splashColor
+                    : (isNightModeActive() ? Color.parseColor("#121212") : Color.WHITE);
+            currentTopBarColor = initialBg;
+
             rootContainer = new FrameLayout(this);
-            rootContainer.setBackgroundColor(Color.WHITE);
+            rootContainer.setBackgroundColor(initialBg);
 
             final LinearLayout mainColumn = new LinearLayout(this);
             mainColumn.setOrientation(LinearLayout.VERTICAL);
@@ -177,22 +182,17 @@ public class WebAppActivity extends Activity {
                 });
             }
 
-            progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            progressBar.setMax(100);
-            progressBar.setVisibility(View.GONE);
-            LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-            mainColumn.addView(progressBar, pbParams);
-
             webView = createWebViewSafely();
             if (webView == null) {
                 showStartupFallbackUi("Android System WebView is currently unavailable or updating.");
                 return;
             }
+            webView.setBackgroundColor(initialBg);
             configureWebViewSettings(webView, true);
             webView.addJavascriptInterface(new PermissionJsBridge(), "Web2ApkPermissions");
             webView.addJavascriptInterface(new PushJsBridge(), "Web2ApkPush");
             webView.addJavascriptInterface(new SitesJsBridge(), "Web2ApkSites");
+            webView.addJavascriptInterface(new ThemeJsBridge(), "Web2ApkTheme");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -226,21 +226,21 @@ public class WebAppActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                super.onPageCommitVisible(view, url);
+                injectTopColorSampler(view);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
-                progressBar.setVisibility(View.GONE);
                 syncActiveSiteFromUrl(url);
                 injectNotificationPolyfill(view);
                 injectCustomScripts(view);
+                injectTopColorSampler(view);
             }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onProgressChanged(WebView view, int newProgress) {
-                progressBar.setProgress(newProgress);
-                progressBar.setVisibility(newProgress > 0 && newProgress < 100 ? View.VISIBLE : View.GONE);
-            }
-
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 if (resultMsg == null) return false;
@@ -1027,27 +1027,57 @@ public class WebAppActivity extends Activity {
         try {
             final FrameLayout splash = new FrameLayout(this);
             splash.setBackgroundColor(splashColor);
+            splash.setClickable(true);
+            splash.setFocusable(true);
+            splash.setClipChildren(false);
+            splash.setClipToPadding(false);
+
             LinearLayout center = new LinearLayout(this);
             center.setOrientation(LinearLayout.VERTICAL);
-            center.setGravity(Gravity.CENTER);
+            center.setGravity(Gravity.CENTER_HORIZONTAL);
+            center.setPadding(dp(28), dp(24), dp(28), dp(24));
+            center.setClipChildren(false);
+            center.setClipToPadding(false);
 
             ImageView iconIv = new ImageView(this);
             try {
                 int iconRes = getApplicationInfo().icon;
                 if (iconRes != 0) iconIv.setImageResource(iconRes);
             } catch (Throwable ignored) {}
-            center.addView(iconIv, new LinearLayout.LayoutParams(dp(84), dp(84)));
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(84), dp(84));
+            iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+            center.addView(iconIv, iconLp);
+
+            String displayTitle = !TextUtils.isEmpty(appName) ? appName.trim() : "";
+            if (TextUtils.isEmpty(displayTitle)) {
+                try {
+                    CharSequence lbl = getApplicationInfo().loadLabel(getPackageManager());
+                    if (lbl != null) displayTitle = lbl.toString().trim();
+                } catch (Throwable ignored) {}
+            }
 
             TextView titleTv = new TextView(this);
-            titleTv.setText(appName);
-            titleTv.setTextColor(Color.WHITE);
+            titleTv.setText(displayTitle);
+            titleTv.setTextColor(isColorLight(splashColor) ? Color.parseColor("#141413") : Color.WHITE);
             titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
             titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-            titleTv.setPadding(0, dp(16), 0, 0);
-            center.addView(titleTv);
+            titleTv.setGravity(Gravity.CENTER_HORIZONTAL);
+            titleTv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            titleTv.setSingleLine(false);
+            titleTv.setMaxLines(4);
+            titleTv.setEllipsize(null);
+            titleTv.setHorizontallyScrolling(false);
+            titleTv.setIncludeFontPadding(true);
+            titleTv.setPadding(dp(8), dp(16), dp(8), dp(4));
+            LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            titleLp.gravity = Gravity.CENTER_HORIZONTAL;
+            center.addView(titleTv, titleLp);
 
             splash.addView(center, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.CENTER
             ));
@@ -1157,10 +1187,6 @@ public class WebAppActivity extends Activity {
         topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
         sheet.addView(topBar);
 
-        popupProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        popupProgressBar.setMax(100);
-        sheet.addView(popupProgressBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
-
         popupWebView = createWebViewSafely();
         if (popupWebView == null) {
             closeExternalPopup();
@@ -1216,7 +1242,6 @@ public class WebAppActivity extends Activity {
                     popupHostView.setText(extractNormalizedHost(finishedUrl));
                 }
                 popupBackBtn.setVisibility(view.canGoBack() ? View.VISIBLE : View.GONE);
-                popupProgressBar.setVisibility(View.GONE);
             }
         });
 
@@ -1224,12 +1249,6 @@ public class WebAppActivity extends Activity {
             @Override
             public void onReceivedTitle(WebView view, String title) {
                 if (!TextUtils.isEmpty(title)) popupTitleView.setText(title);
-            }
-
-            @Override
-            public void onProgressChanged(WebView view, int newProgress) {
-                popupProgressBar.setProgress(newProgress);
-                popupProgressBar.setVisibility(newProgress > 0 && newProgress < 100 ? View.VISIBLE : View.GONE);
             }
 
             @Override
@@ -1354,6 +1373,14 @@ public class WebAppActivity extends Activity {
         try {
             Window window = getWindow();
             if (window == null) return;
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                        ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
             if (Build.VERSION.SDK_INT >= 30) {
                 window.setDecorFitsSystemWindows(false);
                 WindowInsetsController ctrl = window.getInsetsController();
@@ -1375,6 +1402,128 @@ public class WebAppActivity extends Activity {
                     decor.setSystemUiVisibility(flags);
                 }
             }
+            applyTopBarColor(currentTopBarColor);
+        } catch (Throwable ignored) {}
+    }
+
+    private void applyTopBarColor(int color) {
+        currentTopBarColor = color;
+        try {
+            if (rootContainer != null) {
+                rootContainer.setBackgroundColor(color);
+            }
+            if (webView != null) {
+                webView.setBackgroundColor(color);
+            }
+            Window window = getWindow();
+            if (window != null) {
+                window.setStatusBarColor(color);
+                window.setNavigationBarColor(color);
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    decor.setBackgroundColor(color);
+                }
+                boolean lightBg = isColorLight(color);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController ctrl = window.getInsetsController();
+                    if (ctrl != null) {
+                        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        ctrl.setSystemBarsAppearance(lightBg ? mask : 0, mask);
+                    }
+                } else if (decor != null) {
+                    int flags = decor.getSystemUiVisibility();
+                    if (lightBg) {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        }
+                    } else {
+                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        }
+                    }
+                    decor.setSystemUiVisibility(flags);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean isNightModeActive() {
+        try {
+            int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            return uiMode == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isColorLight(int color) {
+        int r = Color.red(color);
+        int g = Color.green(color);
+        int b = Color.blue(color);
+        double luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+        return luminance > 160.0;
+    }
+
+    private void injectTopColorSampler(WebView view) {
+        if (!jsEnabled || view == null) return;
+        String js = "(function(){"
+                + "if(!window.Web2ApkTheme)return;"
+                + "function parseRgba(str){"
+                + "if(!str||str==='transparent'||str==='none')return null;"
+                + "var m=str.match(/rgba?\\(\\s*([\\d.]+)\\s*[,\\s]\\s*([\\d.]+)\\s*[,\\s]\\s*([\\d.]+)(?:\\s*[,\\/]\\s*([\\d.]+%?))?\\s*\\)/i);"
+                + "if(!m)return null;"
+                + "var r=Math.round(parseFloat(m[1])),g=Math.round(parseFloat(m[2])),b=Math.round(parseFloat(m[3])),a=1;"
+                + "if(m[4]!==undefined){a=m[4].indexOf('%')>=0?parseFloat(m[4])/100:parseFloat(m[4]);}"
+                + "if(isNaN(r)||isNaN(g)||isNaN(b)||isNaN(a)||a<0.08)return null;"
+                + "return [r,g,b,a];}"
+                + "function parseCss(raw){"
+                + "if(!raw)return null;var s=String(raw).trim();if(!s)return null;"
+                + "var c=parseRgba(s);if(c)return c;"
+                + "try{var d=document.createElement('div');d.style.color=s;d.style.display='none';"
+                + "(document.body||document.documentElement).appendChild(d);"
+                + "var res=getComputedStyle(d).color;d.remove();return parseRgba(res);}catch(e){return null;}}"
+                + "function sampleEl(el){"
+                + "var cur=el,layers=[];"
+                + "while(cur&&cur.nodeType===1){try{var bg=parseRgba(getComputedStyle(cur).backgroundColor);"
+                + "if(bg){layers.push(bg);if(bg[3]>=0.98)break;}}catch(e){}cur=cur.parentElement;}"
+                + "if(!layers.length)return null;"
+                + "var r=255,g=255,b=255;"
+                + "if(layers[layers.length-1][3]>=0.98){var base=layers.pop();r=base[0];g=base[1];b=base[2];}"
+                + "else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){r=18;g=18;b=18;}"
+                + "for(var i=layers.length-1;i>=0;i--){var a=layers[i][3];"
+                + "r=Math.round(layers[i][0]*a+r*(1-a));g=Math.round(layers[i][1]*a+g*(1-a));b=Math.round(layers[i][2]*a+b*(1-a));}"
+                + "return [r,g,b];}"
+                + "function detect(){try{"
+                + "var w=window.innerWidth||360;var xs=[Math.floor(w*0.5),Math.floor(w*0.15),Math.floor(w*0.85)];var ys=[2,8];"
+                + "for(var yi=0;yi<ys.length;yi++){for(var xi=0;xi<xs.length;xi++){"
+                + "var el=document.elementFromPoint(xs[xi],ys[yi]);"
+                + "if(el){var c=sampleEl(el);if(c){window.Web2ApkTheme.setTopColor(c[0],c[1],c[2]);return;}}}}"
+                + "if(document.body){var bc=sampleEl(document.body);if(bc){window.Web2ApkTheme.setTopColor(bc[0],bc[1],bc[2]);return;}}"
+                + "if(document.documentElement){var hc=sampleEl(document.documentElement);if(hc){window.Web2ApkTheme.setTopColor(hc[0],hc[1],hc[2]);return;}}"
+                + "var metas=document.querySelectorAll('meta[name=\"theme-color\"]');"
+                + "for(var mi=0;mi<metas.length;mi++){"
+                + "var media=metas[mi].getAttribute('media');"
+                + "if(media&&window.matchMedia&&!window.matchMedia(media).matches)continue;"
+                + "var mc=parseCss(metas[mi].getAttribute('content'));"
+                + "if(mc){window.Web2ApkTheme.setTopColor(mc[0],mc[1],mc[2]);return;}}"
+                + "if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){window.Web2ApkTheme.setTopColor(18,18,18);}"
+                + "else{window.Web2ApkTheme.setTopColor(255,255,255);}"
+                + "}catch(e){}}"
+                + "detect();"
+                + "if(!window.__web2apkThemeHooked){window.__web2apkThemeHooked=true;"
+                + "var t=null;var sched=function(){if(t)clearTimeout(t);t=setTimeout(detect,120);};"
+                + "setTimeout(detect,250);setTimeout(detect,900);setTimeout(detect,2000);"
+                + "try{var obs=new MutationObserver(sched);"
+                + "obs.observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});"
+                + "if(document.body)obs.observe(document.body,{attributes:true,attributeFilter:['class','style','data-theme']});}catch(e){}"
+                + "try{if(window.matchMedia){var mq=window.matchMedia('(prefers-color-scheme: dark)');if(mq.addEventListener)mq.addEventListener('change',sched);}}catch(e){}"
+                + "window.addEventListener('scroll',sched,{passive:true});"
+                + "}})();";
+        try {
+            view.evaluateJavascript(js, null);
         } catch (Throwable ignored) {}
     }
 
@@ -1639,6 +1788,24 @@ public class WebAppActivity extends Activity {
                 } catch (Throwable ignored) {}
             }
             return arr.toString();
+        }
+    }
+
+    private final class ThemeJsBridge {
+        @JavascriptInterface
+        public void setTopColor(final int r, final int g, final int b) {
+            final int cr = Math.max(0, Math.min(255, r));
+            final int cg = Math.max(0, Math.min(255, g));
+            final int cb = Math.max(0, Math.min(255, b));
+            final int color = Color.rgb(cr, cg, cb);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing() && !isDestroyed()) {
+                        applyTopBarColor(color);
+                    }
+                }
+            });
         }
     }
 }
